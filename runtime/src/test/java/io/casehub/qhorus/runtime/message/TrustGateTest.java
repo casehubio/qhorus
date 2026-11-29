@@ -52,7 +52,8 @@ class TrustGateTest {
                 ActorType.AGENT, score,
                 0, 0, 0.0, 0.0,
                 0, 0,
-                Instant.now());
+                Instant.now(),
+                null, null, null);
     }
 
     @Test
