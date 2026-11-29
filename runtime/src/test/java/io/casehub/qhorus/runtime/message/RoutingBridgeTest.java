@@ -74,7 +74,7 @@ class RoutingBridgeTest {
         var matches = List.of(agentMatch("analyst-1"));
         when(registry.find(any())).thenReturn(matches);
         when(selector.select(any(), any())).thenReturn(
-                new AgentSelection.Selected(descriptor("analyst-1"), null, 0.9, "highest trust"));
+                new AgentSelection.Selected(descriptor("analyst-1"), null, 0.9, 0.0, "highest trust"));
 
         var outcome = bridge.resolve(dispatch("role:analyst"), channel(), "tenant");
 
@@ -114,7 +114,7 @@ class RoutingBridgeTest {
         var matches = List.of(agentMatch("agent-low"));
         when(registry.find(any())).thenReturn(matches);
         when(selector.select(any(), any())).thenReturn(
-                new AgentSelection.Selected(descriptor("agent-low"), null, 0.3, "best available"));
+                new AgentSelection.Selected(descriptor("agent-low"), null, 0.3, 0.0, "best available"));
 
         var ch = Channel.builder("strict-channel")
                 .id(UUID.randomUUID())
@@ -132,7 +132,7 @@ class RoutingBridgeTest {
         var matches = List.of(agentMatch("agent-good"));
         when(registry.find(any())).thenReturn(matches);
         when(selector.select(any(), any())).thenReturn(
-                new AgentSelection.Selected(descriptor("agent-good"), null, 0.85, "highest trust"));
+                new AgentSelection.Selected(descriptor("agent-good"), null, 0.85, 0.0, "highest trust"));
 
         var ch = Channel.builder("strict-channel")
                 .id(UUID.randomUUID())
@@ -149,7 +149,7 @@ class RoutingBridgeTest {
         var matches = List.of(agentMatch("agent-1"));
         when(registry.find(any())).thenReturn(matches);
         when(selector.select(any(), any())).thenReturn(
-                new AgentSelection.Selected(descriptor("agent-1"), null, 0.6, "ok"));
+                new AgentSelection.Selected(descriptor("agent-1"), null, 0.6, 0.0, "ok"));
 
         var outcome = bridge.resolve(dispatch("role:analyst"), channel(), "tenant");
         assertThat(outcome.resolvedTarget()).isEqualTo("agent-1");
@@ -176,7 +176,7 @@ class RoutingBridgeTest {
         var matches = List.of(agentMatch("agent-a"), agentMatch("agent-b"));
         when(registry.find(any())).thenReturn(matches);
         when(selector.select(any(), any())).thenReturn(
-                new AgentSelection.Selected(descriptor("agent-a"), null, 0.8, "highest"));
+                new AgentSelection.Selected(descriptor("agent-a"), null, 0.8, 0.0, "highest"));
         when(trustGateService.currentScore("agent-a")).thenReturn(java.util.OptionalDouble.of(0.8));
         when(trustGateService.currentScore("agent-b")).thenReturn(java.util.OptionalDouble.of(0.3));
 
@@ -213,7 +213,7 @@ class RoutingBridgeTest {
         var matches = List.of(agentMatch("agent-low"));
         when(registry.find(any())).thenReturn(matches);
         when(selector.select(any(), any())).thenReturn(
-                new AgentSelection.Selected(descriptor("agent-low"), null, 0.3, "only one"));
+                new AgentSelection.Selected(descriptor("agent-low"), null, 0.3, 0.0, "only one"));
         when(trustGateService.currentScore("agent-low")).thenReturn(java.util.OptionalDouble.of(0.3));
 
         var ch   = Channel.builder("strict").id(UUID.randomUUID()).routingTrustThreshold(0.7).build();
@@ -256,7 +256,7 @@ class RoutingBridgeTest {
         when(registry.find(any())).thenReturn(allMatches);
         when(orgAwareDispatch.teamMembers("sender-1", "tenant")).thenReturn(List.of("agent-a", "agent-c"));
         when(selector.select(any(), any())).thenReturn(
-                new AgentSelection.Selected(descriptor("agent-a"), null, 0.8, "team member"));
+                new AgentSelection.Selected(descriptor("agent-a"), null, 0.8, 0.0, "team member"));
 
         var outcome = bridgeWithOrg.resolve(dispatch("role:analyst"), channel(), "tenant");
 
@@ -276,7 +276,7 @@ class RoutingBridgeTest {
         when(registry.find(any())).thenReturn(allMatches);
         when(orgAwareDispatch.teamMembers("sender-1", "tenant")).thenReturn(List.of("agent-x", "agent-y"));
         when(selector.select(any(), any())).thenReturn(
-                new AgentSelection.Selected(descriptor("agent-a"), null, 0.7, "best available"));
+                new AgentSelection.Selected(descriptor("agent-a"), null, 0.7, 0.0, "best available"));
 
         var outcome = bridgeWithOrg.resolve(dispatch("role:analyst"), channel(), "tenant");
 
@@ -295,7 +295,7 @@ class RoutingBridgeTest {
         var matches     = List.of(agentMatch("agent-a"));
         when(registry.find(any())).thenReturn(matches);
         when(selector.select(any(), any())).thenReturn(
-                new AgentSelection.Selected(descriptor("agent-a"), null, 0.9, "only candidate"));
+                new AgentSelection.Selected(descriptor("agent-a"), null, 0.9, 0.0, "only candidate"));
 
         var outcome = bridgeNoOrg.resolve(dispatch("role:analyst"), channel(), "tenant");
 
@@ -310,7 +310,7 @@ class RoutingBridgeTest {
         when(registry.find(any())).thenReturn(matches);
         when(orgAwareDispatch.teamMembers("sender-1", "tenant")).thenReturn(List.of());
         when(selector.select(any(), any())).thenReturn(
-                new AgentSelection.Selected(descriptor("agent-a"), null, 0.9, "only one"));
+                new AgentSelection.Selected(descriptor("agent-a"), null, 0.9, 0.0, "only one"));
 
         var outcome = bridgeWithOrg.resolve(dispatch("role:analyst"), channel(), "tenant");
 
