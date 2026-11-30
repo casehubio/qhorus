@@ -3,6 +3,7 @@ package io.casehub.qhorus.runtime.governance;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.casehub.qhorus.api.governance.BuiltInGovernanceActs;
 import io.casehub.qhorus.api.governance.GovernanceActMatch;
+import io.casehub.qhorus.api.governance.GovernanceExtractionLayer;
 import io.casehub.qhorus.api.message.Commitment;
 import io.casehub.qhorus.api.message.CommitmentState;
 import io.casehub.qhorus.api.message.MessageType;
@@ -281,5 +282,98 @@ class GovernanceActDetectorTest {
                 MessageType.COMMAND, "agent-lead", UUID.randomUUID());
         assertThat(advisories).isNotEmpty();
         assertThat(advisories.get(0).source()).isEqualTo("governance:detect");
+    }
+
+    @Test
+    void corpusMatch_upgradesSourceAndScore() {
+        var detector      = detectorWithCorpus();
+        var enabledLayers = java.util.Set.of(GovernanceExtractionLayer.CORPUS_MATCH);
+
+        var advisories = detector.detect(
+                "assigning bug-fix-123 to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                null, enabledLayers);
+
+        assertThat(advisories).isNotEmpty();
+        var advisory = advisories.stream()
+                                 .filter(a -> a.evidence().containsKey("template_name"))
+                                 .findFirst();
+        assertThat(advisory).isPresent();
+        assertThat(advisory.get().source()).isEqualTo("governance:corpus");
+        assertThat(advisory.get().evidence().get("template_score")).isEqualTo(1.0);
+        assertThat(advisory.get().evidence()).containsEntry("template_name", "assignment");
+    }
+
+    @Test
+    void corpusMatch_notEnabled_usesDetectSource() {
+        var detector = detectorWithCorpus();
+
+        var advisories = detector.detect(
+                "assigning bug-fix-123 to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                null, java.util.Set.of());
+
+        assertThat(advisories).isNotEmpty();
+        var advisory = advisories.stream()
+                                 .filter(a -> a.evidence().containsKey("template_name"))
+                                 .findFirst();
+        assertThat(advisory).isPresent();
+        assertThat(advisory.get().source()).isEqualTo("governance:detect");
+    }
+
+    @Test
+    void corpusMatch_withStructured_bothPresent() {
+        var detector = detectorWithCorpus();
+        var structured = new io.casehub.qhorus.api.governance.StructuredDeclaration(
+                "governance:task", "assignment",
+                Map.of("task", "bug-123", "assignee", "agent-alpha"));
+        var enabledLayers = java.util.Set.of(
+                GovernanceExtractionLayer.MCP_STRUCTURED,
+                GovernanceExtractionLayer.CORPUS_MATCH);
+
+        var advisories = detector.detect(
+                "assigning bug-123 to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                structured, enabledLayers);
+
+        var sources = advisories.stream().map(a -> a.source()).toList();
+        assertThat(sources).contains("governance:structured", "governance:corpus");
+        assertThat(sources).doesNotContain("governance:detect");
+    }
+
+    @Test
+    void corpusMatch_withStructured_mismatchDetected() {
+        var detector = detectorWithCorpus();
+        var structured = new io.casehub.qhorus.api.governance.StructuredDeclaration(
+                "governance:review", "review_request", Map.of());
+        var enabledLayers = java.util.Set.of(
+                GovernanceExtractionLayer.MCP_STRUCTURED,
+                GovernanceExtractionLayer.CORPUS_MATCH);
+
+        var advisories = detector.detect(
+                "assigning bug-123 to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                structured, enabledLayers);
+
+        assertThat(advisories.stream().filter(a -> "governance:mismatch".equals(a.source()))
+                             .findFirst()).isPresent();
+    }
+
+    @Test
+    void nlpAudit_noEffect() {
+        var detector      = detectorWithCorpus();
+        var enabledLayers = java.util.Set.of(GovernanceExtractionLayer.NLP_AUDIT);
+
+        var advisories = detector.detect(
+                "assigning bug-fix-123 to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                null, enabledLayers);
+
+        assertThat(advisories).isNotEmpty();
+        var advisory = advisories.stream()
+                                 .filter(a -> a.evidence().containsKey("template_name"))
+                                 .findFirst();
+        assertThat(advisory).isPresent();
+        assertThat(advisory.get().source()).isEqualTo("governance:detect");
     }
 }

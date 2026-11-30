@@ -45,4 +45,33 @@ class GovernanceExtractionLayerTest {
         assertThat(GovernanceExtractionLayer.toCsv(Set.of())).isEmpty();
         assertThat(GovernanceExtractionLayer.toCsv(null)).isEmpty();
     }
+
+    @Test
+    void fromCsv_corpusMatch() {
+        Set<GovernanceExtractionLayer> layers = GovernanceExtractionLayer.fromCsv("CORPUS_MATCH");
+        assertThat(layers).containsExactly(GovernanceExtractionLayer.CORPUS_MATCH);
+    }
+
+    @Test
+    void fromCsv_nlpAudit() {
+        Set<GovernanceExtractionLayer> layers = GovernanceExtractionLayer.fromCsv("NLP_AUDIT");
+        assertThat(layers).containsExactly(GovernanceExtractionLayer.NLP_AUDIT);
+    }
+
+    @Test
+    void fromCsv_multipleLayers() {
+        Set<GovernanceExtractionLayer> layers = GovernanceExtractionLayer.fromCsv("MCP_STRUCTURED,CORPUS_MATCH");
+        assertThat(layers).containsExactlyInAnyOrder(
+                GovernanceExtractionLayer.MCP_STRUCTURED,
+                GovernanceExtractionLayer.CORPUS_MATCH);
+    }
+
+    @Test
+    void toCsv_allLayers_sorted() {
+        Set<GovernanceExtractionLayer> layers = java.util.EnumSet.allOf(GovernanceExtractionLayer.class);
+        String                         csv    = GovernanceExtractionLayer.toCsv(layers);
+        assertThat(csv).isEqualTo("MCP_STRUCTURED,NLP_AUDIT,CORPUS_MATCH");
+    }
+
+
 }

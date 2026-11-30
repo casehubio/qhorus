@@ -20,6 +20,7 @@ public class GovernanceActDetector {
     private static final String SOURCE = "governance:detect";
     private static final String STRUCTURED_SOURCE = "governance:structured";
     private static final String MISMATCH_SOURCE   = "governance:mismatch";
+    private static final String CORPUS_SOURCE     = "governance:corpus";
 
 
     private static final String IMPLICIT_NAMESPACE = "governance:implicit";
@@ -57,7 +58,11 @@ public class GovernanceActDetector {
             GovernanceActMatch result = matchingService.match(content, type);
             switch (result) {
                 case GovernanceActMatch.Matched m -> {
-                    advisories.add(matchedAdvisory(m));
+                    if (enabledLayers.contains(io.casehub.qhorus.api.governance.GovernanceExtractionLayer.CORPUS_MATCH)) {
+                        advisories.add(corpusAdvisory(m));
+                    } else {
+                        advisories.add(matchedAdvisory(m));
+                    }
                     if (IMPLICIT_NAMESPACE.equals(m.namespace())) {
                         checkGap(m, sender, channelId, advisories);
                     }
@@ -92,6 +97,22 @@ public class GovernanceActDetector {
                                     + decl.templateName(),
                                     evidence, SuggestedAction.LOG);
     }
+
+    private DispatchAdvisory corpusAdvisory(GovernanceActMatch.Matched m) {
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("template_namespace", m.namespace());
+        evidence.put("template_name", m.templateName());
+        try {
+            evidence.put("template_fields", objectMapper.writeValueAsString(m.fields()));
+        } catch (JsonProcessingException e) {
+            evidence.put("template_fields", m.fields().toString());
+        }
+        evidence.put("template_score", 1.0);
+        return new DispatchAdvisory(CORPUS_SOURCE, Severity.ADVISORY,
+                                    "Corpus-matched governance act: " + m.namespace() + ":" + m.templateName(),
+                                    evidence, SuggestedAction.LOG);
+    }
+
 
     private void checkMismatch(io.casehub.qhorus.api.governance.StructuredDeclaration structured,
                                GovernanceActMatch.Matched nlpMatch,
