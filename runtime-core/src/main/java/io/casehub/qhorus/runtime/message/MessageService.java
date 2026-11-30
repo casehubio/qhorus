@@ -109,6 +109,8 @@ public class MessageService implements ConsumerMessaging {
 
     private ChannelGateway channelGateway;
     private io.casehub.qhorus.runtime.governance.GovernanceActDetector governanceActDetector;
+    private java.util.function.Supplier<io.casehub.qhorus.api.governance.StructuredDeclaration> structuredDeclarationSupplier;
+
 
     private static final Set<MessageType> RESOLUTION_TYPES = Set.of(
             MessageType.DONE, MessageType.FAILURE, MessageType.DECLINE, MessageType.RESPONSE);
@@ -218,6 +220,12 @@ public class MessageService implements ConsumerMessaging {
     public void setGovernanceActDetector(io.casehub.qhorus.runtime.governance.GovernanceActDetector detector) {
         this.governanceActDetector = detector;
     }
+
+    public void setStructuredDeclarationSupplier(
+            java.util.function.Supplier<io.casehub.qhorus.api.governance.StructuredDeclaration> supplier) {
+        this.structuredDeclarationSupplier = supplier;
+    }
+
 
     @Transactional
     public DispatchResult dispatch(MessageDispatch dispatch) {
@@ -613,8 +621,17 @@ public class MessageService implements ConsumerMessaging {
         if (governanceActDetector != null && config.governance().matching().enabled()
                 && dispatch.type() != MessageType.EVENT) {
             try {
+                io.casehub.qhorus.api.governance.StructuredDeclaration structured = null;
+                java.util.Set<io.casehub.qhorus.api.governance.GovernanceExtractionLayer> enabledLayers = java.util.Set.of();
+                if (structuredDeclarationSupplier != null) {
+                    structured = structuredDeclarationSupplier.get();
+                }
+                if (ch != null) {
+                    enabledLayers = io.casehub.qhorus.runtime.governance.GovernanceLayerResolver.resolve(ch);
+                }
                 var govAdvisories = governanceActDetector.detect(
-                        dispatch.content(), dispatch.type(), dispatch.sender(), dispatch.channelId());
+                        dispatch.content(), dispatch.type(), dispatch.sender(),
+                        dispatch.channelId(), structured, enabledLayers);
                 if (!govAdvisories.isEmpty()) {
                     advisories = new ArrayList<>(advisories);
                     advisories.addAll(govAdvisories);

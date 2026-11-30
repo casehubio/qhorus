@@ -55,4 +55,10 @@ public interface GovernanceApi {
     @PlatformQuery("Get governance corpus statistics — namespace, template, and pattern counts")
     GovernanceCorpusStats governanceCorpusStats();
 
+
+    @PlatformMutation("Set governance extraction layers for a channel. Layers: MCP_STRUCTURED. Comma-separated.")
+    java.util.Set<io.casehub.qhorus.api.governance.GovernanceExtractionLayer> setGovernanceLayers(java.util.UUID channelId, String layers);
+
+    @PlatformQuery("Get governance extraction layers configured for a channel")
+    java.util.Set<io.casehub.qhorus.api.governance.GovernanceExtractionLayer> getGovernanceLayers(java.util.UUID channelId);
 }

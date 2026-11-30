@@ -87,6 +87,8 @@ public class QhorusTestHelper {
     @Inject io.casehub.qhorus.runtime.config.QhorusConfig qhorusConfig;
     @Inject io.casehub.qhorus.runtime.message.ReactionService reactionService;
     @Inject io.casehub.qhorus.runtime.message.protocol.ProtocolRegistry protocolRegistry;
+    @Inject jakarta.enterprise.inject.Instance<io.casehub.qhorus.runtime.governance.StructuredDeclarationHolder> structuredDeclarationHolderInstance;
+    @Inject io.casehub.qhorus.api.governance.GovernanceActCatalogue governanceActCatalogue;
 
     // ── Inner record types ──────────────────────────────────────────────────────
 
@@ -498,14 +500,27 @@ public class QhorusTestHelper {
                                       String target, String deadline,
                                       String subjectId, String causedByEntryId,
                                       String topic) {
-        UUID channelId = resolveChannelId(channelName);
-        MessageType msgType = MessageType.valueOf(type.toUpperCase());
+        return sendMessage(channelName, sender, type, content, payload, correlationId,
+                           inReplyTo, artefactRefs, target, deadline, subjectId, causedByEntryId,
+                           topic, null, null);
+    }
+
+    public DispatchResult sendMessage(String channelName, String sender,
+                                      String type, String content,
+                                      String payload, String correlationId,
+                                      Long inReplyTo, List<String> artefactRefs,
+                                      String target, String deadline,
+                                      String subjectId, String causedByEntryId,
+                                      String topic,
+                                      String template, String templateFields) {
+        UUID        channelId = resolveChannelId(channelName);
+        MessageType msgType   = MessageType.valueOf(type.toUpperCase());
 
         instanceService.findByInstanceId(sender).ifPresent(inst -> {
             if (inst.readOnly()) {
                 throw new IllegalStateException(
                         "Instance '" + sender + "' is read-only and cannot send messages. "
-                                + "Use check_messages with include_events=true to receive EVENT messages.");
+                        + "Use check_messages with include_events=true to receive EVENT messages.");
             }
         });
 
@@ -533,7 +548,7 @@ public class QhorusTestHelper {
         }
 
         List<ArtefactRef> refsList = null;
-        List<UUID> uuidRefs = new java.util.ArrayList<>();
+        List<UUID>        uuidRefs = new java.util.ArrayList<>();
         if (artefactRefs != null && !artefactRefs.isEmpty()) {
             List<ArtefactRef> built = new java.util.ArrayList<>(artefactRefs.size());
             for (String ref : artefactRefs) {
@@ -546,40 +561,73 @@ public class QhorusTestHelper {
                 }
             }
             if (!uuidRefs.isEmpty()) {
-                List<UUID> found = dataStore.findByIds(uuidRefs).stream().map(SharedData::id).toList();
+                List<UUID> found   = dataStore.findByIds(uuidRefs).stream().map(SharedData::id).toList();
                 List<UUID> unknown = uuidRefs.stream().filter(u -> !found.contains(u)).toList();
                 if (!unknown.isEmpty()) {
-                    throw new IllegalArgumentException("Unknown artefact ref(s): " + unknown.stream().map(UUID::toString).collect(Collectors.joining(", ")));
+                    throw new IllegalArgumentException("Unknown artefact ref(s): " + unknown.stream().map(UUID::toString).collect(java.util.stream.Collectors.joining(", ")));
                 }
                 instanceService.findByInstanceId(sender).ifPresent(inst -> {
-                    for (UUID uuid : uuidRefs) { dataService.claim(uuid, inst.id()); }
+                    for (UUID uuid : uuidRefs) {dataService.claim(uuid, inst.id());}
                 });
             }
             refsList = List.copyOf(built);
         }
 
         var builder = MessageDispatch.builder()
-                .channelId(channelId)
-                .sender(sender)
-                .type(msgType)
-                .actorType(ActorType.AGENT);
+                                     .channelId(channelId)
+                                     .sender(sender)
+                                     .type(msgType)
+                                     .actorType(io.casehub.platform.api.identity.ActorType.AGENT);
 
-        if (content != null) builder.content(content);
-        if (payload != null) builder.payload(payload);
-        if (corrId != null) builder.correlationId(corrId);
-        if (inReplyTo != null) builder.inReplyTo(inReplyTo);
-        if (refsList != null) builder.artefactRefs(refsList);
-        if (normalisedTarget != null) builder.target(normalisedTarget);
-        if (topic != null) builder.topic(topic);
-        if (subjectId != null) builder.subjectId(UUID.fromString(subjectId));
-        if (causedByEntryId != null) builder.causedByEntryId(UUID.fromString(causedByEntryId));
+        if (content != null) {builder.content(content);}
+        if (payload != null) {builder.payload(payload);}
+        if (corrId != null) {builder.correlationId(corrId);}
+        if (inReplyTo != null) {builder.inReplyTo(inReplyTo);}
+        if (refsList != null) {builder.artefactRefs(refsList);}
+        if (normalisedTarget != null) {builder.target(normalisedTarget);}
+        if (topic != null) {builder.topic(topic);}
+        if (subjectId != null) {builder.subjectId(UUID.fromString(subjectId));}
+        if (causedByEntryId != null) {builder.causedByEntryId(UUID.fromString(causedByEntryId));}
+
+        if (template != null && !template.isBlank()) {
+            var templateOpt = governanceActCatalogue.findByQualifiedName(template);
+            if (templateOpt.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Unknown governance template: '" + template
+                        + "'. Use governanceNamespaces() to list available templates.");
+            }
+            var                           tmpl   = templateOpt.get();
+            java.util.Map<String, String> fields = java.util.Map.of();
+            if (templateFields != null && !templateFields.isBlank()) {
+                try {
+                    @SuppressWarnings("unchecked")
+                    java.util.Map<String, String> parsed = new com.fasterxml.jackson.databind.ObjectMapper()
+                                                                   .readValue(templateFields, java.util.Map.class);
+                    fields = parsed;
+                } catch (Exception e) {
+                    throw new IllegalArgumentException("Invalid templateFields JSON: " + e.getMessage());
+                }
+            }
+            if (structuredDeclarationHolderInstance.isResolvable()) {
+                structuredDeclarationHolderInstance.get().set(
+                        new io.casehub.qhorus.api.governance.StructuredDeclaration(
+                                tmpl.namespace(), tmpl.name(), fields));
+            }
+        }
 
         DispatchResult dispatchResult = messageDispatcher.dispatch(builder.build());
 
+        if (template != null && !template.isBlank()
+            && structuredDeclarationHolderInstance.isResolvable()) {
+            try {
+                structuredDeclarationHolderInstance.get().clear();
+            } catch (jakarta.enterprise.context.ContextNotActiveException ignored) {}
+        }
+
         if (deadline != null && !deadline.isBlank() && msgType.requiresCorrelationId()) {
             messageStore.find(dispatchResult.messageId()).ifPresent(msg ->
-                    messageStore.put(msg.toBuilder()
-                            .deadline(java.time.Instant.now().plus(java.time.Duration.parse(deadline))).build()));
+                                                                            messageStore.put(msg.toBuilder()
+                                                                                                .deadline(java.time.Instant.now().plus(java.time.Duration.parse(deadline))).build()));
         }
 
         boolean isCommitmentResolving = msgType == MessageType.DONE || msgType == MessageType.DECLINE || msgType == MessageType.FAILURE;
@@ -593,8 +641,9 @@ public class QhorusTestHelper {
                     if (original.artefactRefs() != null && !original.artefactRefs().isEmpty()) {
                         instanceService.findByInstanceId(original.sender()).ifPresent(inst -> {
                             for (ArtefactRef ref : original.artefactRefs()) {
-                                try { dataService.release(UUID.fromString(ref.uri()), inst.id()); }
-                                catch (IllegalArgumentException ignored) {}
+                                try {
+                                    dataService.release(UUID.fromString(ref.uri()), inst.id());
+                                } catch (IllegalArgumentException ignored) {}
                             }
                         });
                     }
@@ -604,6 +653,7 @@ public class QhorusTestHelper {
 
         return dispatchResult;
     }
+
 
     public DispatchResult dispatch(MessageDispatch dispatch) {
         return messageDispatcher.dispatch(dispatch);

@@ -56,7 +56,9 @@ class GovernanceServiceTest {
         currentPrincipal = mock(CurrentPrincipal.class);
         when(currentPrincipal.tenancyId()).thenReturn("DEFAULT");
         service = new GovernanceService(commitmentReader, watchdogStore,
-                                        matchingService, catalogue, templateRegistry, matchReader, currentPrincipal);
+                                        matchingService, catalogue, templateRegistry, matchReader, currentPrincipal,
+                                        mock(io.casehub.qhorus.api.channel.ChannelManager.class),
+                                        mock(io.casehub.qhorus.api.store.ChannelStore.class));
     }
 
     @Test

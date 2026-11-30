@@ -39,13 +39,18 @@ public class GovernanceService implements GovernanceApi {
     private final InMemoryTemplateRegistry      templateRegistry;
     private final GovernanceMatchReader        matchReader;
     private final CurrentPrincipal             currentPrincipal;
+    private final io.casehub.qhorus.api.channel.ChannelManager channelManager;
+    private final io.casehub.qhorus.api.store.ChannelStore     channelStore;
+
 
     public GovernanceService(CommitmentReader commitmentReader, WatchdogStore watchdogStore,
                              GovernanceActMatchingService matchingService,
                              GovernanceActCatalogue catalogue,
                              InMemoryTemplateRegistry templateRegistry,
                              GovernanceMatchReader matchReader,
-                             CurrentPrincipal currentPrincipal) {
+                             CurrentPrincipal currentPrincipal,
+                             io.casehub.qhorus.api.channel.ChannelManager channelManager,
+                             io.casehub.qhorus.api.store.ChannelStore channelStore) {
         this.commitmentReader = commitmentReader;
         this.watchdogStore    = watchdogStore;
         this.matchingService  = matchingService;
@@ -53,6 +58,8 @@ public class GovernanceService implements GovernanceApi {
         this.templateRegistry = templateRegistry;
         this.matchReader      = matchReader;
         this.currentPrincipal = currentPrincipal;
+        this.channelManager   = channelManager;
+        this.channelStore     = channelStore;
     }
 
     @Override
@@ -195,5 +202,23 @@ public class GovernanceService implements GovernanceApi {
             return commitmentReader.findOpenByObligor(query.obligor());
         }
         return commitmentReader.findAllOpen();
+    }
+
+    @Override
+    public java.util.Set<io.casehub.qhorus.api.governance.GovernanceExtractionLayer> setGovernanceLayers(UUID channelId, String layers) {
+        java.util.Set<io.casehub.qhorus.api.governance.GovernanceExtractionLayer> parsed =
+                io.casehub.qhorus.api.governance.GovernanceExtractionLayer.fromCsv(layers);
+        String                        csv       = io.casehub.qhorus.api.governance.GovernanceExtractionLayer.toCsv(parsed);
+        java.util.Map<String, String> overrides = new java.util.HashMap<>();
+        overrides.put("governance-layers", csv.isEmpty() ? null : csv);
+        channelManager.setPolicyOverrides(channelId, overrides);
+        return parsed;
+    }
+
+    @Override
+    public java.util.Set<io.casehub.qhorus.api.governance.GovernanceExtractionLayer> getGovernanceLayers(UUID channelId) {
+        return channelStore.find(channelId)
+                           .map(io.casehub.qhorus.runtime.governance.GovernanceLayerResolver::resolve)
+                           .orElse(java.util.Set.of());
     }
 }
