@@ -53,19 +53,30 @@ public class GovernanceCorpusBootstrap {
         for (String path : CORPUS_FILES) {
             try {
                 InputStream is = Thread.currentThread().getContextClassLoader()
-                        .getResourceAsStream(path);
+                                       .getResourceAsStream(path);
                 if (is == null) {
                     LOG.warnf("Corpus file not found on classpath: %s", path);
                     continue;
                 }
                 try (is) {
-                    TemplateNamespace ns = CorpusLoader.loadNamespace(is);
+                    TemplateNamespace ns   = CorpusLoader.loadNamespace(is);
+                    List<String>      weak = PatternDiscriminator.findWeakPatterns(ns);
+                    if (!weak.isEmpty()) {
+                        for (String w : weak) {
+                            LOG.warnf("Weak pattern (no literal anchor) stripped: %s", w);
+                        }
+                        ns = PatternDiscriminator.filterWeakPatterns(ns);
+                        if (ns == null) {
+                            LOG.warnf("All patterns in %s were weak — namespace not registered", path);
+                            continue;
+                        }
+                    }
                     registry.register(ns);
                     loaded++;
                 }
             } catch (Exception e) {
                 LOG.warnf("Failed to load governance corpus '%s': %s",
-                        path, e.getMessage());
+                          path, e.getMessage());
             }
         }
         LOG.infof("Governance corpus bootstrap: %d namespaces loaded", loaded);

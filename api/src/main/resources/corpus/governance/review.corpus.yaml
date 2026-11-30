@@ -6,18 +6,18 @@ templates:
       - "I vote to ${decision} ${subject}"
       - "voting ${decision} on ${subject}"
       - "my vote is ${decision}"
-      - "${decision} — ${rationale}"
       - "I vote ${decision} because ${rationale}"
       - "voting to ${decision} ${subject} because ${rationale}"
       - "${subject} looks good, ${decision}"
       - "after reviewing ${subject}, I vote ${decision}"
-      - "${decision}"
       - "I'm voting ${decision} on this"
       - "cast my vote: ${decision}"
       - "vote: ${decision} for ${subject}"
       - "${decision} on ${subject}, ${rationale}"
       - "my position is ${decision} — ${rationale}"
-      - "I ${decision} ${subject}"
+      - "voting ${decision}"
+      - "I vote ${decision}"
+      - "my vote: ${decision}"
     variables:
       decision:
         type: string

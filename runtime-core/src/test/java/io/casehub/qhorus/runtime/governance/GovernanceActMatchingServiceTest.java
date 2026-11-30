@@ -11,7 +11,10 @@ import org.junit.jupiter.api.Test;
 import java.io.InputStream;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class GovernanceActMatchingServiceTest {
 
@@ -126,4 +129,41 @@ class GovernanceActMatchingServiceTest {
         assertEquals("governance:escalation", matched.namespace());
         assertEquals("escalation", matched.templateName());
     }
+
+    @Test
+    void adversarial_arbitraryContent_notMatchedAsVote_response() {
+        GovernanceActMatch result = service.match(
+                "The deployment completed successfully", MessageType.RESPONSE);
+        assertFalse(result instanceof GovernanceActMatch.Matched m
+                    && "vote".equals(m.templateName()),
+                    "Arbitrary content should not match vote template on RESPONSE");
+    }
+
+    @Test
+    void adversarial_emDashContent_notMatchedAsVote() {
+        GovernanceActMatch result = service.match(
+                "bug-fix-123 is complete — all tests passing", MessageType.RESPONSE);
+        assertFalse(result instanceof GovernanceActMatch.Matched m
+                    && "vote".equals(m.templateName()),
+                    "Em-dash separated content should not match vote template");
+    }
+
+    @Test
+    void adversarial_iPrefix_notMatchedAsVote() {
+        GovernanceActMatch result = service.match(
+                "I need help with the deployment pipeline", MessageType.RESPONSE);
+        assertFalse(result instanceof GovernanceActMatch.Matched m
+                    && "vote".equals(m.templateName()),
+                    "Content starting with 'I' should not match vote template");
+    }
+
+    @Test
+    void adversarial_shortContent_notMatchedAsVote() {
+        GovernanceActMatch result = service.match(
+                "done", MessageType.DONE);
+        assertFalse(result instanceof GovernanceActMatch.Matched m
+                    && "vote".equals(m.templateName()),
+                    "Short content should not match vote template");
+    }
+
 }
