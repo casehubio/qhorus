@@ -18,6 +18,10 @@ import java.util.UUID;
 public class GovernanceActDetector {
 
     private static final String SOURCE = "governance:detect";
+    private static final String STRUCTURED_SOURCE = "governance:structured";
+    private static final String MISMATCH_SOURCE   = "governance:mismatch";
+
+
     private static final String IMPLICIT_NAMESPACE = "governance:implicit";
 
     private final GovernanceActMatchingService matchingService;
@@ -33,24 +37,82 @@ public class GovernanceActDetector {
     }
 
     public List<DispatchAdvisory> detect(String content, MessageType type,
-                                          String sender, UUID channelId) {
-        if (content == null || content.isBlank()) return List.of();
+                                         String sender, UUID channelId) {
+        return detect(content, type, sender, channelId, null, java.util.Set.of());
+    }
 
-        GovernanceActMatch result = matchingService.match(content, type);
-        List<DispatchAdvisory> advisories = new ArrayList<>(2);
+    public List<DispatchAdvisory> detect(String content, MessageType type,
+                                         String sender, UUID channelId,
+                                         io.casehub.qhorus.api.governance.StructuredDeclaration structured,
+                                         java.util.Set<io.casehub.qhorus.api.governance.GovernanceExtractionLayer> enabledLayers) {
+        List<DispatchAdvisory> advisories = new ArrayList<>(4);
 
-        switch (result) {
-            case GovernanceActMatch.Matched m -> {
-                advisories.add(matchedAdvisory(m));
-                if (IMPLICIT_NAMESPACE.equals(m.namespace())) {
-                    checkGap(m, sender, channelId, advisories);
-                }
-            }
-            case GovernanceActMatch.NearMiss n -> advisories.add(nearMissAdvisory(n));
-            case GovernanceActMatch.Unmatched u -> {}
+        DispatchAdvisory structuredAdvisory = null;
+        if (structured != null && enabledLayers.contains(io.casehub.qhorus.api.governance.GovernanceExtractionLayer.MCP_STRUCTURED)) {
+            structuredAdvisory = structuredAdvisory(structured);
+            advisories.add(structuredAdvisory);
         }
+
+        if (content != null && !content.isBlank()) {
+            GovernanceActMatch result = matchingService.match(content, type);
+            switch (result) {
+                case GovernanceActMatch.Matched m -> {
+                    advisories.add(matchedAdvisory(m));
+                    if (IMPLICIT_NAMESPACE.equals(m.namespace())) {
+                        checkGap(m, sender, channelId, advisories);
+                    }
+                    if (structuredAdvisory != null) {
+                        checkMismatch(structured, m, advisories);
+                    }
+                }
+                case GovernanceActMatch.NearMiss n -> advisories.add(nearMissAdvisory(n));
+                case GovernanceActMatch.Unmatched u -> {}
+            }
+        }
+
         return advisories;
     }
+
+
+    private DispatchAdvisory structuredAdvisory(io.casehub.qhorus.api.governance.StructuredDeclaration decl) {
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        if (decl.namespace() != null) {
+            evidence.put("template_namespace", decl.namespace());
+        }
+        evidence.put("template_name", decl.templateName());
+        try {
+            evidence.put("template_fields", objectMapper.writeValueAsString(decl.fields()));
+        } catch (JsonProcessingException e) {
+            evidence.put("template_fields", decl.fields().toString());
+        }
+        evidence.put("template_score", 1.0);
+        return new DispatchAdvisory(STRUCTURED_SOURCE, Severity.ADVISORY,
+                                    "Structured governance declaration: "
+                                    + (decl.namespace() != null ? decl.namespace() + ":" : "")
+                                    + decl.templateName(),
+                                    evidence, SuggestedAction.LOG);
+    }
+
+    private void checkMismatch(io.casehub.qhorus.api.governance.StructuredDeclaration structured,
+                               GovernanceActMatch.Matched nlpMatch,
+                               List<DispatchAdvisory> advisories) {
+        boolean nameMatches = structured.templateName().equals(nlpMatch.templateName());
+        boolean nsMatches = structured.namespace() == null
+                            || structured.namespace().equals(nlpMatch.namespace());
+        if (!nameMatches || !nsMatches) {
+            String nlpQualified = nlpMatch.namespace() + ":" + nlpMatch.templateName();
+            String structuredQualified = (structured.namespace() != null
+                                          ? structured.namespace() + ":" : "") + structured.templateName();
+            advisories.add(new DispatchAdvisory(MISMATCH_SOURCE, Severity.WARNING,
+                                                "Governance mismatch: structured declares '" + structuredQualified
+                                                + "' but NLP detected '" + nlpQualified + "'",
+                                                Map.of("structured_template", structuredQualified,
+                                                       "nlp_template", nlpQualified,
+                                                       "nlp_score", nlpMatch.score()),
+                                                SuggestedAction.INVESTIGATE));
+        }
+    }
+
 
     private DispatchAdvisory matchedAdvisory(GovernanceActMatch.Matched m) {
         Map<String, Object> evidence = new LinkedHashMap<>();

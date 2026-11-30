@@ -10,7 +10,6 @@ import io.casehub.qhorus.api.spi.Severity;
 import io.casehub.qhorus.api.spi.SuggestedAction;
 import io.casehub.template.registry.CorpusLoader;
 import io.casehub.template.registry.InMemoryTemplateRegistry;
-import io.casehub.template.registry.TemplateNamespace;
 import org.junit.jupiter.api.Test;
 
 import java.io.InputStream;
@@ -168,5 +167,119 @@ class GovernanceActDetectorTest {
 
         assertThat(advisories).hasSize(1);
         verify(commitmentReader, never()).findOpenByObligor(anyString(), any(UUID.class));
+    }
+
+    @Test
+    void structured_producesAdvisoryWithScore1() {
+        var detector = detectorWithCorpus();
+        var structured = new io.casehub.qhorus.api.governance.StructuredDeclaration(
+                "governance:task", "assignment",
+                Map.of("task", "bug-123", "assignee", "agent-alpha"));
+        var enabledLayers = java.util.Set.of(
+                io.casehub.qhorus.api.governance.GovernanceExtractionLayer.MCP_STRUCTURED);
+
+        var advisories = detector.detect(
+                "assigning bug-123 to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                structured, enabledLayers);
+
+        var structuredAdvisory = advisories.stream()
+                                           .filter(a -> "governance:structured".equals(a.source()))
+                                           .findFirst();
+        assertThat(structuredAdvisory).isPresent();
+        assertThat(structuredAdvisory.get().evidence().get("template_score")).isEqualTo(1.0);
+        assertThat(structuredAdvisory.get().evidence().get("template_name")).isEqualTo("assignment");
+        assertThat(structuredAdvisory.get().evidence().get("template_namespace")).isEqualTo("governance:task");
+    }
+
+    @Test
+    void structured_ignoredWhenLayerNotEnabled() {
+        var detector = detectorWithCorpus();
+        var structured = new io.casehub.qhorus.api.governance.StructuredDeclaration(
+                "governance:task", "assignment", Map.of());
+
+        var advisories = detector.detect(
+                "assigning bug-123 to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                structured, java.util.Set.of());
+
+        assertThat(advisories.stream()
+                             .filter(a -> "governance:structured".equals(a.source()))
+                             .findFirst()).isEmpty();
+    }
+
+    @Test
+    void mismatch_warningWhenTemplatesDiffer() {
+        var detector = detectorWithCorpus();
+        var structured = new io.casehub.qhorus.api.governance.StructuredDeclaration(
+                "governance:review", "review_request", Map.of());
+        var enabledLayers = java.util.Set.of(
+                io.casehub.qhorus.api.governance.GovernanceExtractionLayer.MCP_STRUCTURED);
+
+        var advisories = detector.detect(
+                "assigning bug-123 to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                structured, enabledLayers);
+
+        var mismatch = advisories.stream()
+                                 .filter(a -> "governance:mismatch".equals(a.source()))
+                                 .findFirst();
+        assertThat(mismatch).isPresent();
+        assertThat(mismatch.get().severity()).isEqualTo(Severity.WARNING);
+        assertThat(mismatch.get().evidence()).containsKey("nlp_template");
+        assertThat(mismatch.get().evidence()).containsKey("structured_template");
+    }
+
+    @Test
+    void noMismatch_whenTemplatesMatch() {
+        var detector = detectorWithCorpus();
+        var structured = new io.casehub.qhorus.api.governance.StructuredDeclaration(
+                "governance:task", "assignment",
+                Map.of("task", "security-audit", "assignee", "agent-alpha"));
+        var enabledLayers = java.util.Set.of(
+                io.casehub.qhorus.api.governance.GovernanceExtractionLayer.MCP_STRUCTURED);
+
+        var advisories = detector.detect(
+                "assigning security-audit to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                structured, enabledLayers);
+
+        assertThat(advisories.stream()
+                             .filter(a -> "governance:mismatch".equals(a.source()))
+                             .findFirst()).isEmpty();
+        assertThat(advisories.stream()
+                             .filter(a -> "governance:structured".equals(a.source()))
+                             .findFirst()).isPresent();
+        assertThat(advisories.stream()
+                             .filter(a -> "governance:detect".equals(a.source()))
+                             .findFirst()).isPresent();
+    }
+
+    @Test
+    void structured_standsAlone_whenNlpUnmatched() {
+        var detector = detectorWithCorpus();
+        var structured = new io.casehub.qhorus.api.governance.StructuredDeclaration(
+                "governance:task", "assignment",
+                Map.of("task", "x", "assignee", "y"));
+        var enabledLayers = java.util.Set.of(
+                io.casehub.qhorus.api.governance.GovernanceExtractionLayer.MCP_STRUCTURED);
+
+        var advisories = detector.detect(
+                "processing step 3 of 5",
+                MessageType.STATUS, "agent-tester", UUID.randomUUID(),
+                structured, enabledLayers);
+
+        assertThat(advisories).hasSize(1);
+        assertThat(advisories.get(0).source()).isEqualTo("governance:structured");
+    }
+
+    @Test
+    void existingDetect_delegatesToExtended() {
+        var detector = detectorWithCorpus();
+        var advisories = detector.detect(
+                "assigning security-audit to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID());
+        assertThat(advisories).isNotEmpty();
+        assertThat(advisories.get(0).source()).isEqualTo("governance:detect");
     }
 }
