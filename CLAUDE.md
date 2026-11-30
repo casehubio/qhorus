@@ -34,15 +34,7 @@ Run `add-dir /Users/mdproctor/claude/casehub/slots/174/qhorus` before any other 
 
 ## Git Discipline
 
-Two git repositories are active in every session:
-- **Workspace** (`/Users/mdproctor/claude/casehub/slots/174/wsp-casehub-qhorus`) — methodology artifacts: handover, blog, specs, plans, ADRs
-- **Project repo** (`/Users/mdproctor/claude/casehub/slots/174/qhorus`) — source code
-
-Before any git operation, run `git rev-parse --show-toplevel` to confirm which repo is currently active. Do not assume — the session may have opened in either. cd to the correct repo before staging:
-- Source code commits → project repo
-- Methodology artifacts → workspace
-
-**Pre-push hook:** `.githooks/` (registered via `core.hooksPath .githooks`) contains a pre-push hook that unconditionally blocks every push — it is not pattern-based and does not have squash-candidate detection. Correct workflow: run `/git-squash`, get user approval on the plan, then `git push --no-verify --force-with-lease`. The `--no-verify` is required post-squash; without it the hook blocks the push again regardless of commit quality.
+Workspace state lives in `.notes/` (orphan `notes` branch). Code lives on `main` or feature branches. They never interact.
 
 ## Rules
 
