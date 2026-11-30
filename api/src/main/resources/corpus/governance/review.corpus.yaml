@@ -1,0 +1,106 @@
+namespace: governance:review
+language: en
+templates:
+  vote:
+    patterns:
+      - "I vote to ${decision} ${subject}"
+      - "voting ${decision} on ${subject}"
+      - "my vote is ${decision}"
+      - "${decision} — ${rationale}"
+      - "I vote ${decision} because ${rationale}"
+      - "voting to ${decision} ${subject} because ${rationale}"
+      - "${subject} looks good, ${decision}"
+      - "after reviewing ${subject}, I vote ${decision}"
+      - "${decision}"
+      - "I'm voting ${decision} on this"
+      - "cast my vote: ${decision}"
+      - "vote: ${decision} for ${subject}"
+      - "${decision} on ${subject}, ${rationale}"
+      - "my position is ${decision} — ${rationale}"
+      - "I ${decision} ${subject}"
+    variables:
+      decision:
+        type: string
+      subject:
+        type: string
+        required: false
+      rationale:
+        type: string
+        required: false
+  approval:
+    patterns:
+      - "I approve ${item}"
+      - "approved"
+      - "${item} is approved"
+      - "approving ${item} — ${reason}"
+      - "I approve ${item} because ${reason}"
+      - "approved with conditions: ${conditions}"
+      - "${item} approved, subject to ${conditions}"
+      - "I approve ${item} conditionally — ${conditions}"
+      - "approval granted for ${item}"
+      - "giving my approval on ${item}"
+      - "${item} gets my approval — ${reason}"
+      - "approve — ${reason}"
+      - "approved, ${reason}"
+      - "I'm approving ${item} with the condition that ${conditions}"
+      - "this has my approval"
+    variables:
+      item:
+        type: string
+      reason:
+        type: string
+        required: false
+      conditions:
+        type: string
+        required: false
+  review_request:
+    patterns:
+      - "please review ${artifact}"
+      - "requesting review of ${artifact}"
+      - "can you review ${artifact} focusing on ${scope}"
+      - "review needed for ${artifact}"
+      - "I'd like a review of ${artifact} — ${scope}"
+      - "please take a look at ${artifact}, specifically ${scope}"
+      - "review ${artifact} against ${criteria}"
+      - "need a review of ${artifact} with criteria: ${criteria}"
+      - "requesting review: ${artifact}, scope ${scope}"
+      - "${artifact} needs review"
+      - "can someone review ${artifact}"
+      - "review request: ${artifact}"
+      - "please review ${artifact}, checking ${criteria}"
+      - "I need ${artifact} reviewed for ${scope}"
+      - "${artifact} is ready for review"
+    variables:
+      artifact:
+        type: string
+      scope:
+        type: string
+      criteria:
+        type: string
+        required: false
+  rejection:
+    patterns:
+      - "I reject this — ${reason}"
+      - "rejected: ${reason}"
+      - "declining — ${reason}"
+      - "I cannot approve this because ${reason}"
+      - "rejected, consider ${alternative_suggested} instead"
+      - "this doesn't meet the bar — ${reason}"
+      - "rejecting within ${scope}: ${reason}"
+      - "no — ${reason}"
+      - "I'm rejecting this, ${reason}"
+      - "not approved: ${reason}"
+      - "rejected — suggest ${alternative_suggested}"
+      - "${reason}, so I'm declining"
+      - "decline — ${reason}. Alternative: ${alternative_suggested}"
+      - "this needs more work: ${reason}"
+      - "rejecting ${scope} because ${reason}"
+    variables:
+      reason:
+        type: string
+      alternative_suggested:
+        type: string
+        required: false
+      scope:
+        type: string
+        required: false

@@ -1,0 +1,52 @@
+namespace: governance:implicit
+language: en
+templates:
+  implicit_commitment:
+    patterns:
+      - "I'll handle ${action}"
+      - "I'll take care of ${action}"
+      - "I will ${action} by ${deadline}"
+      - "I can do ${action}"
+      - "I'll get ${action} done"
+      - "leave ${action} to me"
+      - "I'm on it — ${action}"
+      - "I'll ${action} for ${subject}"
+      - "I will ${action}"
+      - "I'll make sure ${action} happens"
+      - "count on me for ${action}"
+      - "I'll handle ${action} by ${deadline}"
+      - "${action} — I've got this"
+      - "I'll take ${action}"
+      - "will do ${action}"
+    variables:
+      action:
+        type: string
+      deadline:
+        type: string
+        required: false
+      subject:
+        type: string
+        required: false
+  implicit_agreement:
+    patterns:
+      - "agreed on ${topic}"
+      - "sounds good — ${topic}"
+      - "I agree with ${topic}"
+      - "yes, ${topic} works"
+      - "agreed — ${topic} within ${scope}"
+      - "that works for me — ${topic}"
+      - "${topic} is fine"
+      - "I'm on board with ${topic}"
+      - "agreed, ${topic}"
+      - "makes sense — ${topic}"
+      - "consensus on ${topic}"
+      - "we're aligned on ${topic}"
+      - "${topic} — agreed"
+      - "I concur on ${topic}"
+      - "agreement reached: ${topic}"
+    variables:
+      topic:
+        type: string
+      scope:
+        type: string
+        required: false

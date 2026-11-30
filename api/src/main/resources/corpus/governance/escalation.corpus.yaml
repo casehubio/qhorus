@@ -1,0 +1,28 @@
+namespace: governance:escalation
+language: en
+templates:
+  escalation:
+    patterns:
+      - "escalating ${issue} to ${level}"
+      - "this needs escalation: ${issue}"
+      - "escalating — ${issue}, ${reason}"
+      - "raising ${issue} to ${level} because ${reason}"
+      - "${issue} requires escalation to ${level}"
+      - "escalation: ${issue} → ${level}"
+      - "I'm escalating ${issue} — ${reason}"
+      - "this needs to go to ${level}: ${issue}"
+      - "escalating ${issue}, reason: ${reason}"
+      - "${issue} is beyond my scope, escalating to ${level}"
+      - "need ${level} involvement on ${issue}"
+      - "escalation required: ${issue}"
+      - "bumping ${issue} up to ${level} — ${reason}"
+      - "${issue} escalated — ${reason}"
+      - "flagging ${issue} for ${level} review"
+    variables:
+      issue:
+        type: string
+      level:
+        type: string
+      reason:
+        type: string
+        required: false

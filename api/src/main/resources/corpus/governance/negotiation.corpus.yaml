@@ -1,0 +1,31 @@
+namespace: governance:negotiation
+language: en
+templates:
+  proposal:
+    patterns:
+      - "I propose we ${action}"
+      - "proposing: ${action} — ${justification}"
+      - "proposal: ${action}"
+      - "I suggest we ${action} because ${justification}"
+      - "proposing ${action}, deadline ${deadline}"
+      - "here's my proposal: ${action}. ${justification}"
+      - "I'd like to propose ${action}"
+      - "proposal: ${action}. Alternatives: ${alternatives}"
+      - "suggesting we ${action} — ${justification}"
+      - "${action} — that's my proposal"
+      - "I propose ${action}, or alternatively ${alternatives}"
+      - "proposing we ${action} by ${deadline}"
+      - "my proposal: ${action}. Rationale: ${justification}"
+      - "I think we should ${action} because ${justification}"
+      - "proposal for consideration: ${action}"
+    variables:
+      action:
+        type: string
+      justification:
+        type: string
+      deadline:
+        type: string
+        required: false
+      alternatives:
+        type: string
+        required: false

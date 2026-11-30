@@ -1,0 +1,82 @@
+namespace: governance:task
+language: en
+templates:
+  assignment:
+    patterns:
+      - "${assignee}, please handle ${task}"
+      - "assigning ${task} to ${assignee}"
+      - "${task} is assigned to ${assignee}, due ${deadline}"
+      - "I'm assigning ${task} to ${assignee}"
+      - "${assignee} will take on ${task}"
+      - "assigning ${task}, deadline ${deadline}"
+      - "${assignee}, you're on ${task}"
+      - "task assigned: ${task} → ${assignee}"
+      - "${task} goes to ${assignee}"
+      - "please take ${task}, target ${deadline}"
+      - "${assignee} owns ${task} from now"
+      - "assigning: ${task} to ${assignee} by ${deadline}"
+      - "${task} — ${assignee}, please pick this up"
+      - "I need ${assignee} to handle ${task}"
+      - "${assignee}, ${task} is yours"
+    variables:
+      task:
+        type: string
+      assignee:
+        type: string
+        required: false
+      deadline:
+        type: string
+        required: false
+  completion_report:
+    patterns:
+      - "${task} is complete — ${outcome}"
+      - "completed ${task}: ${outcome}"
+      - "done with ${task}, result: ${outcome}"
+      - "${task} finished — ${outcome}. Evidence: ${evidence}"
+      - "reporting completion of ${task}: ${outcome}"
+      - "${task} is done — ${outcome}"
+      - "task complete: ${task}. ${outcome}"
+      - "finished ${task}, outcome: ${outcome}"
+      - "${task} completed successfully — ${outcome}"
+      - "completion report for ${task}: ${outcome}, ${evidence}"
+      - "done — ${task} resulted in ${outcome}"
+      - "${task}: completed. ${outcome}"
+      - "reporting: ${task} done with ${outcome}"
+      - "${outcome} — ${task} is now complete"
+      - "${task} wrapped up: ${outcome}"
+    variables:
+      task:
+        type: string
+      outcome:
+        type: string
+      evidence:
+        type: string
+        required: false
+  delegation:
+    patterns:
+      - "handing ${task} to ${delegate}"
+      - "delegating ${task} to ${delegate}"
+      - "${delegate}, taking over ${task} — ${context}"
+      - "I'm delegating ${task} to ${delegate}"
+      - "passing ${task} to ${delegate}, constraints: ${constraints}"
+      - "${task} is now ${delegate}'s responsibility"
+      - "handoff: ${task} → ${delegate}"
+      - "delegating ${task} — ${context}"
+      - "${delegate} will take over ${task}"
+      - "handing off ${task} to ${delegate} with context: ${context}"
+      - "${task} delegated to ${delegate}, ${constraints}"
+      - "transferring ${task} to ${delegate}"
+      - "${delegate}, please take ${task}. Context: ${context}"
+      - "delegation: ${task} to ${delegate}"
+      - "handing over ${task} — ${delegate} picks up from here"
+    variables:
+      task:
+        type: string
+      delegate:
+        type: string
+      context:
+        type: string
+        required: false
+      constraints:
+        type: string
+        required: false
