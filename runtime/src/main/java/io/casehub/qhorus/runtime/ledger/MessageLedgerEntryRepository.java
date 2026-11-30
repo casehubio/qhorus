@@ -425,6 +425,16 @@ public class MessageLedgerEntryRepository implements MessageLedgerReader {
                 .findFirst();
     }
 
+    public void updateTemplateMatch(Long messageId, String namespace,
+                                     String name, String fields, Double score) {
+        findByMessageId(messageId).ifPresent(entry -> {
+            entry.templateNamespace = namespace;
+            entry.templateName = name;
+            entry.templateFields = fields;
+            entry.templateScore = score;
+        });
+    }
+
     /**
      * Returns the earliest entry in a correlation thread in {@code tenancyId} with a non-null
      * {@code subjectId}. Used at write time to propagate the domain subject from the originating
