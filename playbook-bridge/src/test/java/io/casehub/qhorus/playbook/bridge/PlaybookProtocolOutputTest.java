@@ -96,7 +96,7 @@ class PlaybookProtocolOutputTest {
     }
 
     @Test
-    void nearMiss_withAdvisories_mergesIntoEvidence() {
+    void nearMiss_withAdvisories_addsSeparateAdvisory() {
         Map<String, Object> output = Map.of(
                 "nearMiss", Map.of("suggestedTemplate", "escalate",
                                    "suggestedFormat", "Escalating to ${target}"),
@@ -105,26 +105,13 @@ class PlaybookProtocolOutputTest {
                                "message", "unrecognised governance act")));
         List<DispatchAdvisory> result =
                 PlaybookProtocolOutput.parse(output, "gate");
-        assertThat(result).hasSize(1);
-        assertThat(result.get(0).evidence())
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).message()).isEqualTo("unrecognised governance act");
+        assertThat(result.get(0).evidence()).doesNotContainKey("suggestedTemplate");
+        assertThat(result.get(1).severity()).isEqualTo(Severity.ADVISORY);
+        assertThat(result.get(1).evidence())
                 .containsEntry("suggestedTemplate", "escalate")
                 .containsEntry("suggestedFormat", "Escalating to ${target}");
-    }
-
-    @Test
-    void nearMiss_mergesWithExistingEvidence() {
-        Map<String, Object> output = Map.of(
-                "nearMiss", Map.of("suggestedTemplate", "vote",
-                                   "suggestedFormat", "I ${decision} this ${subject}"),
-                "advisories", List.of(
-                        Map.of("severity", "WARNING",
-                               "message", "near miss",
-                               "evidence", Map.of("count", 3))));
-        List<DispatchAdvisory> result =
-                PlaybookProtocolOutput.parse(output, "gate");
-        assertThat(result.get(0).evidence())
-                .containsEntry("count", 3)
-                .containsEntry("suggestedTemplate", "vote");
     }
 
     @Test

@@ -611,7 +611,7 @@ public class MessageService implements ConsumerMessaging {
                         dispatch.telemetry(), effectiveTenancyId, dispatch.topic(),
                         dispatch.correctsMessageId(), dispatch.retraction());
         if (governanceActDetector != null && config.governance().matching().enabled()
-                && dispatch.content() != null && dispatch.type() != MessageType.EVENT) {
+                && dispatch.type() != MessageType.EVENT) {
             try {
                 var govAdvisories = governanceActDetector.detect(
                         dispatch.content(), dispatch.type(), dispatch.sender(), dispatch.channelId());

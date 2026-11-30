@@ -51,13 +51,13 @@ public final class PlaybookProtocolOutput {
             SuggestedAction action = parseAction(asString(map.get("action")));
             Map<String, Object> evidence = parseEvidence(map.get("evidence"));
 
-            if (!nearMissEvidence.isEmpty()) {
-                var merged = new java.util.LinkedHashMap<>(evidence);
-                merged.putAll(nearMissEvidence);
-                evidence = Collections.unmodifiableMap(merged);
-            }
-
             result.add(new DispatchAdvisory(protocolName, severity, message, evidence, action));
+        }
+        if (!nearMissEvidence.isEmpty()) {
+            result.add(new DispatchAdvisory(protocolName, Severity.ADVISORY,
+                    "Near-miss: message resembles template '" + nearMissEvidence.get("suggestedTemplate")
+                            + "' — try: " + nearMissEvidence.get("suggestedFormat"),
+                    nearMissEvidence, SuggestedAction.LOG));
         }
         return result;
     }
