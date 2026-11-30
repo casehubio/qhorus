@@ -1,8 +1,0 @@
-{"ts": "2026-11-30T16:05:35.525339+00:00", "mode": "wrap", "action": "epic_hygiene", "step": "", "steps_executed": ["loose_ends"], "error": ""}
-{"ts": "2026-11-30T16:05:41.709153+00:00", "mode": "wrap", "action": "wrap_sweep_config", "step": "", "steps_executed": [], "error": ""}
-{"ts": "2026-11-30T16:06:21.625149+00:00", "mode": "wrap", "action": "journal_entry", "step": "", "steps_executed": [], "error": ""}
-{"ts": "2026-11-30T16:06:25.929952+00:00", "mode": "wrap", "action": "arc42_scan_wrap", "step": "", "steps_executed": [], "error": ""}
-{"ts": "2026-11-30T16:06:30.323665+00:00", "mode": "wrap", "action": "garden_feedback", "step": "", "steps_executed": [], "error": ""}
-{"ts": "2026-11-30T16:06:34.755992+00:00", "mode": "wrap", "action": "notes", "step": "", "steps_executed": [], "error": ""}
-{"ts": "2026-11-30T16:06:40.855229+00:00", "mode": "wrap", "action": "handoff_write", "step": "", "steps_executed": [], "error": ""}
-{"ts": "2026-11-30T16:07:20.404948+00:00", "mode": "wrap", "action": "complete", "step": "", "steps_executed": ["wip_commit"], "error": ""}
