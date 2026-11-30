@@ -22,7 +22,7 @@ import io.casehub.template.registry.TemplateDefinition;
 import io.casehub.template.registry.TemplateMatch;
 import io.casehub.template.registry.TemplateNamespace;
 import io.casehub.template.registry.nlp.NlpTemplateRegistry;
-import io.casehub.template.registry.nlp.OpenNlpTokenizer;
+import io.casehub.template.registry.nlp.svo.OpenNlpTokenizer;
 import io.casehub.yaml.core.resolver.VariableConstraint;
 
 /**
