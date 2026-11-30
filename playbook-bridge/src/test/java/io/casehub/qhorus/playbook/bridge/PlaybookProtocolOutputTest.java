@@ -78,4 +78,61 @@ class PlaybookProtocolOutputTest {
                 PlaybookProtocolOutput.parse(output, "gate");
         assertThat(result.get(0).evidence()).containsEntry("count", 5);
     }
+
+    @Test
+    void nearMiss_withoutAdvisories_createsGuidanceAdvisory() {
+        Map<String, Object> output = Map.of(
+                "nearMiss", Map.of("suggestedTemplate", "vote",
+                                   "suggestedFormat", "I ${decision} this ${subject}"));
+        List<DispatchAdvisory> result =
+                PlaybookProtocolOutput.parse(output, "review-gate");
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).source()).isEqualTo("review-gate");
+        assertThat(result.get(0).severity()).isEqualTo(Severity.ADVISORY);
+        assertThat(result.get(0).message()).contains("vote");
+        assertThat(result.get(0).evidence())
+                .containsEntry("suggestedTemplate", "vote")
+                .containsEntry("suggestedFormat", "I ${decision} this ${subject}");
+    }
+
+    @Test
+    void nearMiss_withAdvisories_mergesIntoEvidence() {
+        Map<String, Object> output = Map.of(
+                "nearMiss", Map.of("suggestedTemplate", "escalate",
+                                   "suggestedFormat", "Escalating to ${target}"),
+                "advisories", List.of(
+                        Map.of("severity", "WARNING",
+                               "message", "unrecognised governance act")));
+        List<DispatchAdvisory> result =
+                PlaybookProtocolOutput.parse(output, "gate");
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).evidence())
+                .containsEntry("suggestedTemplate", "escalate")
+                .containsEntry("suggestedFormat", "Escalating to ${target}");
+    }
+
+    @Test
+    void nearMiss_mergesWithExistingEvidence() {
+        Map<String, Object> output = Map.of(
+                "nearMiss", Map.of("suggestedTemplate", "vote",
+                                   "suggestedFormat", "I ${decision} this ${subject}"),
+                "advisories", List.of(
+                        Map.of("severity", "WARNING",
+                               "message", "near miss",
+                               "evidence", Map.of("count", 3))));
+        List<DispatchAdvisory> result =
+                PlaybookProtocolOutput.parse(output, "gate");
+        assertThat(result.get(0).evidence())
+                .containsEntry("count", 3)
+                .containsEntry("suggestedTemplate", "vote");
+    }
+
+    @Test
+    void nearMiss_missingFields_ignored() {
+        Map<String, Object> output = Map.of(
+                "nearMiss", Map.of("suggestedTemplate", "vote"));
+        List<DispatchAdvisory> result =
+                PlaybookProtocolOutput.parse(output, "gate");
+        assertThat(result).isEmpty();
+    }
 }

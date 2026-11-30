@@ -15,8 +15,16 @@ public final class PlaybookProtocolOutput {
 
     @SuppressWarnings("unchecked")
     public static List<DispatchAdvisory> parse(Map<String, Object> output, String protocolName) {
+        Map<String, Object> nearMissEvidence = parseNearMiss(output.get("nearMiss"));
+
         Object raw = output.get("advisories");
         if (!(raw instanceof List<?> entries)) {
+            if (!nearMissEvidence.isEmpty()) {
+                return List.of(new DispatchAdvisory(protocolName, Severity.ADVISORY,
+                        "Near-miss: message resembles template '" + nearMissEvidence.get("suggestedTemplate")
+                                + "' — try: " + nearMissEvidence.get("suggestedFormat"),
+                        nearMissEvidence, SuggestedAction.LOG));
+            }
             return List.of();
         }
 
@@ -43,9 +51,24 @@ public final class PlaybookProtocolOutput {
             SuggestedAction action = parseAction(asString(map.get("action")));
             Map<String, Object> evidence = parseEvidence(map.get("evidence"));
 
+            if (!nearMissEvidence.isEmpty()) {
+                var merged = new java.util.LinkedHashMap<>(evidence);
+                merged.putAll(nearMissEvidence);
+                evidence = Collections.unmodifiableMap(merged);
+            }
+
             result.add(new DispatchAdvisory(protocolName, severity, message, evidence, action));
         }
         return result;
+    }
+
+    private static Map<String, Object> parseNearMiss(Object value) {
+        if (!(value instanceof Map<?, ?> map)) return Map.of();
+        String suggestedTemplate = asString(map.get("suggestedTemplate"));
+        String suggestedFormat = asString(map.get("suggestedFormat"));
+        if (suggestedTemplate == null || suggestedFormat == null) return Map.of();
+        return Map.of("suggestedTemplate", suggestedTemplate,
+                       "suggestedFormat", suggestedFormat);
     }
 
     private static DispatchAdvisory validationAdvisory(String message) {
