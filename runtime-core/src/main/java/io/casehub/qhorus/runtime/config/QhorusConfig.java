@@ -28,6 +28,7 @@ public interface QhorusConfig {
     Routing routing();
     ConnectorBackend connectorBackend();
     Correction correction();
+    Governance governance();
 
     Instance instance();
     Mesh mesh();
@@ -264,6 +265,19 @@ public interface QhorusConfig {
         interface MessageContent {
             @WithDefault("true")
             boolean enabled();
+        }
+    }
+
+    interface Governance {
+        Matching matching();
+
+        interface Matching {
+            @WithDefault("true")
+            boolean enabled();
+
+            @WithName("log-unmatched")
+            @WithDefault("true")
+            boolean logUnmatched();
         }
     }
 }

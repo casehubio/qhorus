@@ -443,6 +443,7 @@ class ChannelConfigBootstrapTest {
         @Override
         public Identity identity()   {return null;}
 
+        @Override public Governance governance() { return null; }
         @Override public Map<String, ApiKeyEntry> apiKeys() { return Map.of(); }
         @Override public Optional<String> defaultTenancyId() { return Optional.empty(); }
     }

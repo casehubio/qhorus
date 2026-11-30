@@ -53,6 +53,21 @@ public class QhorusConfigProperties implements QhorusConfig {
     @Override
     public Instance instance() {return instance;}
 
+    @Override
+    public Mesh mesh() {return null;}
+
+    @Override
+    public Identity identity() {return null;}
+
+    @Override
+    public Governance governance() {return new GovernanceProps();}
+
+    @Override
+    public Map<String, ApiKeyEntry> apiKeys() {return Map.of();}
+
+    @Override
+    public Optional<String> defaultTenancyId() {return Optional.empty();}
+
     public void setInstance(InstanceProps instance) {this.instance = instance;}
 
 
@@ -287,6 +302,21 @@ public class QhorusConfigProperties implements QhorusConfig {
         public boolean registryBacked() {return registryBacked;}
 
         public void setRegistryBacked(boolean v) {this.registryBacked = v;}
+    }
+
+    public static class GovernanceProps implements Governance {
+        private MatchingProps matching = new MatchingProps();
+        @Override public Matching matching() {return matching;}
+        public void setMatching(MatchingProps v) {this.matching = v;}
+
+        public static class MatchingProps implements Matching {
+            private boolean enabled = true;
+            private boolean logUnmatched = true;
+            @Override public boolean enabled() {return enabled;}
+            @Override public boolean logUnmatched() {return logUnmatched;}
+            public void setEnabled(boolean v) {this.enabled = v;}
+            public void setLogUnmatched(boolean v) {this.logUnmatched = v;}
+        }
     }
 
     public static class ChannelConfigProps implements ChannelConfig {
