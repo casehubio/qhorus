@@ -7,3 +7,4 @@
 | [2026-11-30-mdp01-governance-extraction-design.md](2026-11-30-mdp01-governance-extraction-design.md) | 2026-11-30 | Design evolution: composable governance extraction with NLP_DETECT as the durable consistency baseline |
 | [2026-11-30-mdp02-governance-act-catalogue.md](2026-11-30-mdp02-governance-act-catalogue.md) | 2026-11-30 | The governance act catalogue — 11 templates with variation corpus, from speech act taxonomy to structured extraction targets |
 | [2026-11-30-mdp03-governance-matching-wired.md](2026-11-30-mdp03-governance-matching-wired.md) | 2026-11-30 | Wiring governance corpus matching into the dispatch pipeline — type filtering, underscore constraint, observer architecture |
+| [2026-11-30-mdp04-complete-match-and-detection.md](2026-11-30-mdp04-complete-match-and-detection.md) | 2026-11-30 | Complete-match mode strips weak corpus patterns at startup; GovernanceActDetector replaces observer with dispatch-time detection and implicit-act gap detection |
