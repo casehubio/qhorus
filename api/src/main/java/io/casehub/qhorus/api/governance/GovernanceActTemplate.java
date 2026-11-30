@@ -1,9 +1,9 @@
 package io.casehub.qhorus.api.governance;
 
+import io.casehub.qhorus.api.message.MessageType;
+
 import java.util.List;
 import java.util.Objects;
-
-import io.casehub.qhorus.api.message.MessageType;
 
 /**
  * A governance act template — a structured act that can be extracted from agent prose.
@@ -33,6 +33,11 @@ public record GovernanceActTemplate(
         fields = fields != null ? List.copyOf(fields) : List.of();
         applicableTypes = applicableTypes != null ? List.copyOf(applicableTypes) : List.of();
     }
+
+    public String qualifiedName() {
+        return namespace + ":" + name;
+    }
+
 
     /**
      * @param name field name used as a key in the extracted JSON

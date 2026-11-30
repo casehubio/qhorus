@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import io.casehub.qhorus.api.governance.GovernanceActTemplate;
 import io.casehub.qhorus.api.message.MessageType;
 
 class BuiltInGovernanceActsTest {
@@ -64,8 +65,16 @@ class BuiltInGovernanceActsTest {
     }
 
     @Test
-    void all_containsThreeTemplates() {
-        assertEquals(3, BuiltInGovernanceActs.ALL.size());
+    void all_containsElevenTemplates() {
+        assertEquals(11, BuiltInGovernanceActs.ALL.size());
+    }
+
+    @Test
+    void all_hasNoDuplicateQualifiedNames() {
+        var names = BuiltInGovernanceActs.ALL.stream()
+                .map(GovernanceActTemplate::qualifiedName)
+                .toList();
+        assertEquals(names.size(), new java.util.HashSet<>(names).size());
     }
 
     @Test
@@ -73,5 +82,60 @@ class BuiltInGovernanceActsTest {
         assertTrue(BuiltInGovernanceActs.ALL.contains(BuiltInGovernanceActs.VOTE));
         assertTrue(BuiltInGovernanceActs.ALL.contains(BuiltInGovernanceActs.APPROVAL));
         assertTrue(BuiltInGovernanceActs.ALL.contains(BuiltInGovernanceActs.ASSIGNMENT));
+    }
+
+    @Test
+    void completionReport_applicableToDone() {
+        assertEquals("governance:task", BuiltInGovernanceActs.COMPLETION_REPORT.namespace());
+        assertEquals("completion_report", BuiltInGovernanceActs.COMPLETION_REPORT.name());
+        assertTrue(BuiltInGovernanceActs.COMPLETION_REPORT.applicableTypes().contains(MessageType.DONE));
+        assertTrue(BuiltInGovernanceActs.COMPLETION_REPORT.fields().stream()
+                .filter(f -> f.name().equals("task")).findFirst().orElseThrow().required());
+        assertTrue(BuiltInGovernanceActs.COMPLETION_REPORT.fields().stream()
+                .filter(f -> f.name().equals("outcome")).findFirst().orElseThrow().required());
+    }
+
+    @Test
+    void reviewRequest_applicableToQuery() {
+        assertEquals("governance:review", BuiltInGovernanceActs.REVIEW_REQUEST.namespace());
+        assertTrue(BuiltInGovernanceActs.REVIEW_REQUEST.applicableTypes().contains(MessageType.QUERY));
+    }
+
+    @Test
+    void escalation_applicableToCommand() {
+        assertEquals("governance:escalation", BuiltInGovernanceActs.ESCALATION.namespace());
+        assertTrue(BuiltInGovernanceActs.ESCALATION.applicableTypes().contains(MessageType.COMMAND));
+    }
+
+    @Test
+    void proposal_applicableToPropose() {
+        assertEquals("governance:negotiation", BuiltInGovernanceActs.PROPOSAL.namespace());
+        assertTrue(BuiltInGovernanceActs.PROPOSAL.applicableTypes().contains(MessageType.PROPOSE));
+    }
+
+    @Test
+    void rejection_applicableToDecline() {
+        assertEquals("governance:review", BuiltInGovernanceActs.REJECTION.namespace());
+        assertTrue(BuiltInGovernanceActs.REJECTION.applicableTypes().contains(MessageType.DECLINE));
+    }
+
+    @Test
+    void delegation_applicableToHandoff() {
+        assertEquals("governance:task", BuiltInGovernanceActs.DELEGATION.namespace());
+        assertTrue(BuiltInGovernanceActs.DELEGATION.applicableTypes().contains(MessageType.HANDOFF));
+    }
+
+    @Test
+    void implicitCommitment_hasEmptyApplicableTypes() {
+        assertEquals("governance:implicit", BuiltInGovernanceActs.IMPLICIT_COMMITMENT.namespace());
+        assertTrue(BuiltInGovernanceActs.IMPLICIT_COMMITMENT.applicableTypes().isEmpty());
+        assertTrue(BuiltInGovernanceActs.IMPLICIT_COMMITMENT.fields().stream()
+                .filter(f -> f.name().equals("action")).findFirst().orElseThrow().required());
+    }
+
+    @Test
+    void implicitAgreement_hasEmptyApplicableTypes() {
+        assertEquals("governance:implicit", BuiltInGovernanceActs.IMPLICIT_AGREEMENT.namespace());
+        assertTrue(BuiltInGovernanceActs.IMPLICIT_AGREEMENT.applicableTypes().isEmpty());
     }
 }

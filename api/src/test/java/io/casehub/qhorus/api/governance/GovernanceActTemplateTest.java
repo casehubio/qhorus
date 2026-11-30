@@ -62,4 +62,10 @@ class GovernanceActTemplateTest {
         assertThrows(NullPointerException.class,
                 () -> new Field(null, FieldType.STRING, true));
     }
+
+    @Test
+    void qualifiedName_combinesNamespaceAndName() {
+        var template = new GovernanceActTemplate("governance:review", "vote", List.of(), List.of());
+        assertEquals("governance:review:vote", template.qualifiedName());
+    }
 }

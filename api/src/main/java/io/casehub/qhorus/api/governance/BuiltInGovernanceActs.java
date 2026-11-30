@@ -46,5 +46,82 @@ public final class BuiltInGovernanceActs {
                     new Field("deadline", FieldType.STRING, false)),
             List.of(MessageType.COMMAND));
 
-    public static final List<GovernanceActTemplate> ALL = List.of(VOTE, APPROVAL, ASSIGNMENT);
+    public static final GovernanceActTemplate COMPLETION_REPORT = new GovernanceActTemplate(
+            "governance:task",
+            "completion_report",
+            List.of(
+                    new Field("task", FieldType.STRING, true),
+                    new Field("outcome", FieldType.STRING, true),
+                    new Field("evidence", FieldType.STRING, false)),
+            List.of(MessageType.DONE));
+
+    public static final GovernanceActTemplate REVIEW_REQUEST = new GovernanceActTemplate(
+            "governance:review",
+            "review_request",
+            List.of(
+                    new Field("artifact", FieldType.STRING, true),
+                    new Field("scope", FieldType.STRING, true),
+                    new Field("criteria", FieldType.STRING, false)),
+            List.of(MessageType.QUERY));
+
+    public static final GovernanceActTemplate ESCALATION = new GovernanceActTemplate(
+            "governance:escalation",
+            "escalation",
+            List.of(
+                    new Field("issue", FieldType.STRING, true),
+                    new Field("level", FieldType.STRING, true),
+                    new Field("reason", FieldType.STRING, false)),
+            List.of(MessageType.COMMAND));
+
+    public static final GovernanceActTemplate PROPOSAL = new GovernanceActTemplate(
+            "governance:negotiation",
+            "proposal",
+            List.of(
+                    new Field("action", FieldType.STRING, true),
+                    new Field("justification", FieldType.STRING, true),
+                    new Field("deadline", FieldType.STRING, false),
+                    new Field("alternatives", FieldType.STRING, false)),
+            List.of(MessageType.PROPOSE));
+
+    public static final GovernanceActTemplate REJECTION = new GovernanceActTemplate(
+            "governance:review",
+            "rejection",
+            List.of(
+                    new Field("reason", FieldType.STRING, true),
+                    new Field("alternative_suggested", FieldType.STRING, false),
+                    new Field("scope", FieldType.STRING, false)),
+            List.of(MessageType.DECLINE));
+
+    public static final GovernanceActTemplate DELEGATION = new GovernanceActTemplate(
+            "governance:task",
+            "delegation",
+            List.of(
+                    new Field("task", FieldType.STRING, true),
+                    new Field("delegate", FieldType.STRING, true),
+                    new Field("context", FieldType.STRING, false),
+                    new Field("constraints", FieldType.STRING, false)),
+            List.of(MessageType.HANDOFF));
+
+    public static final GovernanceActTemplate IMPLICIT_COMMITMENT = new GovernanceActTemplate(
+            "governance:implicit",
+            "implicit_commitment",
+            List.of(
+                    new Field("action", FieldType.STRING, true),
+                    new Field("deadline", FieldType.STRING, false),
+                    new Field("subject", FieldType.STRING, false)),
+            List.of());
+
+    public static final GovernanceActTemplate IMPLICIT_AGREEMENT = new GovernanceActTemplate(
+            "governance:implicit",
+            "implicit_agreement",
+            List.of(
+                    new Field("topic", FieldType.STRING, true),
+                    new Field("scope", FieldType.STRING, false)),
+            List.of());
+
+    public static final List<GovernanceActTemplate> ALL = List.of(
+            VOTE, APPROVAL, ASSIGNMENT,
+            COMPLETION_REPORT, REVIEW_REQUEST, ESCALATION,
+            PROPOSAL, REJECTION, DELEGATION,
+            IMPLICIT_COMMITMENT, IMPLICIT_AGREEMENT);
 }
