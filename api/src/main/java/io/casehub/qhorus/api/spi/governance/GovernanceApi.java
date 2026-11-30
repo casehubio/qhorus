@@ -6,6 +6,7 @@ import io.casehub.platform.api.mcp.PlatformQuery;
 import io.casehub.qhorus.api.governance.GovernanceCorpusStats;
 import io.casehub.qhorus.api.governance.GovernanceLedgerMatch;
 import io.casehub.qhorus.api.governance.GovernanceMatchResult;
+import io.casehub.qhorus.api.governance.GovernanceNamespaceInfo;
 import io.casehub.qhorus.api.message.Commitment;
 import io.casehub.qhorus.api.message.CommitmentPage;
 import io.casehub.qhorus.api.message.CommitmentQuery;
@@ -43,7 +44,7 @@ public interface GovernanceApi {
     boolean deleteWatchdog(UUID watchdogId);
 
     @PlatformQuery("List all registered governance corpus namespaces with template counts")
-    List<io.casehub.qhorus.api.governance.GovernanceNamespaceInfo> governanceNamespaces();
+    List<GovernanceNamespaceInfo> governanceNamespaces();
 
     @PlatformQuery("Test a phrase against the governance corpus and return match result. messageType is optional — one of QUERY, COMMAND, RESPONSE, STATUS, DECLINE, HANDOFF, DONE, FAILURE, PROPOSE, EVENT")
     GovernanceMatchResult matchGovernanceAct(String content, Optional<String> messageType);
