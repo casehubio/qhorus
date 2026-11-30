@@ -3,6 +3,9 @@ package io.casehub.qhorus.api.spi.governance;
 import io.casehub.platform.api.mcp.McpDomain;
 import io.casehub.platform.api.mcp.PlatformMutation;
 import io.casehub.platform.api.mcp.PlatformQuery;
+import io.casehub.qhorus.api.governance.GovernanceCorpusStats;
+import io.casehub.qhorus.api.governance.GovernanceLedgerMatch;
+import io.casehub.qhorus.api.governance.GovernanceMatchResult;
 import io.casehub.qhorus.api.message.Commitment;
 import io.casehub.qhorus.api.message.CommitmentPage;
 import io.casehub.qhorus.api.message.CommitmentQuery;
@@ -38,4 +41,17 @@ public interface GovernanceApi {
 
     @PlatformMutation("Delete a watchdog by ID")
     boolean deleteWatchdog(UUID watchdogId);
+
+    @PlatformQuery("List all registered governance corpus namespaces with template counts")
+    List<io.casehub.qhorus.api.governance.GovernanceNamespaceInfo> governanceNamespaces();
+
+    @PlatformQuery("Test a phrase against the governance corpus and return match result. messageType is optional — one of QUERY, COMMAND, RESPONSE, STATUS, DECLINE, HANDOFF, DONE, FAILURE, PROPOSE, EVENT")
+    GovernanceMatchResult matchGovernanceAct(String content, Optional<String> messageType);
+
+    @PlatformQuery("Query ledger entries with governance act matches for a channel")
+    List<GovernanceLedgerMatch> governanceMatches(UUID channelId, Optional<Long> afterSequence, Optional<Integer> limit);
+
+    @PlatformQuery("Get governance corpus statistics — namespace, template, and pattern counts")
+    GovernanceCorpusStats governanceCorpusStats();
+
 }

@@ -1,8 +1,17 @@
 package io.casehub.qhorus.graphql.governance;
 
+import io.casehub.platform.api.identity.CurrentPrincipal;
+import io.casehub.qhorus.api.governance.GovernanceActCatalogue;
+import io.casehub.qhorus.api.governance.GovernanceActMatch;
+import io.casehub.qhorus.api.governance.GovernanceCorpusStats;
+import io.casehub.qhorus.api.governance.GovernanceLedgerMatch;
+import io.casehub.qhorus.api.governance.GovernanceMatchReader;
+import io.casehub.qhorus.api.governance.GovernanceMatchResult;
+import io.casehub.qhorus.api.governance.GovernanceNamespaceInfo;
 import io.casehub.qhorus.api.message.Commitment;
 import io.casehub.qhorus.api.message.CommitmentPage;
 import io.casehub.qhorus.api.message.CommitmentQuery;
+import io.casehub.qhorus.api.message.MessageType;
 import io.casehub.qhorus.api.spi.governance.GovernanceApi;
 import io.casehub.qhorus.api.store.CommitmentReader;
 import io.casehub.qhorus.api.store.WatchdogStore;
@@ -10,6 +19,8 @@ import io.casehub.qhorus.api.store.query.WatchdogQuery;
 import io.casehub.qhorus.api.watchdog.Watchdog;
 import io.casehub.qhorus.api.watchdog.WatchdogAction;
 import io.casehub.qhorus.api.watchdog.WatchdogConditionType;
+import io.casehub.qhorus.runtime.governance.GovernanceActMatchingService;
+import io.casehub.template.registry.UnifiedTemplateRegistry;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import java.util.ArrayList;
@@ -21,25 +32,40 @@ import java.util.UUID;
 @ApplicationScoped
 public class GovernanceService implements GovernanceApi {
 
-    private final CommitmentReader commitmentReader;
-    private final WatchdogStore watchdogStore;
+    private final CommitmentReader             commitmentReader;
+    private final WatchdogStore                watchdogStore;
+    private final GovernanceActMatchingService matchingService;
+    private final GovernanceActCatalogue       catalogue;
+    private final UnifiedTemplateRegistry      templateRegistry;
+    private final GovernanceMatchReader        matchReader;
+    private final CurrentPrincipal             currentPrincipal;
 
-    public GovernanceService(CommitmentReader commitmentReader, WatchdogStore watchdogStore) {
+    public GovernanceService(CommitmentReader commitmentReader, WatchdogStore watchdogStore,
+                             GovernanceActMatchingService matchingService,
+                             GovernanceActCatalogue catalogue,
+                             UnifiedTemplateRegistry templateRegistry,
+                             GovernanceMatchReader matchReader,
+                             CurrentPrincipal currentPrincipal) {
         this.commitmentReader = commitmentReader;
-        this.watchdogStore = watchdogStore;
+        this.watchdogStore    = watchdogStore;
+        this.matchingService  = matchingService;
+        this.catalogue        = catalogue;
+        this.templateRegistry = templateRegistry;
+        this.matchReader      = matchReader;
+        this.currentPrincipal = currentPrincipal;
     }
 
     @Override
     public CommitmentPage commitments(CommitmentQuery query) {
         int offset = query != null && query.offset() != null ? query.offset() : 0;
-        int limit = query != null && query.limit() != null ? query.limit() : 20;
+        int limit  = query != null && query.limit() != null ? query.limit() : 20;
 
-        List<Commitment> all = resolveCommitments(query);
-        int total = all.size();
-        int end = Math.min(offset + limit, total);
+        List<Commitment> all   = resolveCommitments(query);
+        int              total = all.size();
+        int              end   = Math.min(offset + limit, total);
         List<Commitment> items = offset < total
-                ? all.subList(offset, end)
-                : List.of();
+                                 ? all.subList(offset, end)
+                                 : List.of();
 
         boolean hasNext = end < total;
         return new CommitmentPage(items, hasNext, null);
@@ -80,12 +106,12 @@ public class GovernanceService implements GovernanceApi {
 
     @Override
     public Watchdog registerWatchdog(String conditionType, Optional<String> targetNameInput, Optional<Integer> thresholdSecondsInput, Optional<Integer> thresholdCountInput, Optional<Integer> similarityPctInput, Optional<String> notificationChannelInput, String createdBy, Optional<String> actionInput) {
-        String targetName = targetNameInput.orElse(null);
-        Integer thresholdSeconds = thresholdSecondsInput.orElse(null);
-        Integer thresholdCount = thresholdCountInput.orElse(null);
-        Integer similarityPct = similarityPctInput.orElse(null);
-        String notificationChannel = notificationChannelInput.orElse(null);
-        String action = actionInput.orElse(null);
+        String  targetName          = targetNameInput.orElse(null);
+        Integer thresholdSeconds    = thresholdSecondsInput.orElse(null);
+        Integer thresholdCount      = thresholdCountInput.orElse(null);
+        Integer similarityPct       = similarityPctInput.orElse(null);
+        String  notificationChannel = notificationChannelInput.orElse(null);
+        String  action              = actionInput.orElse(null);
         WatchdogConditionType type = WatchdogConditionType.fromString(conditionType)
                                                           .orElseThrow(() -> new IllegalArgumentException(
                                                                   "Unknown condition_type: " + conditionType));
@@ -107,6 +133,46 @@ public class GovernanceService implements GovernanceApi {
             watchdogStore.delete(watchdogId);
         }
         return found;
+    }
+
+    @Override
+    public List<GovernanceNamespaceInfo> governanceNamespaces() {
+        return templateRegistry.namespaces().stream()
+                               .map(ns -> new GovernanceNamespaceInfo(ns, templateRegistry.schemas(ns).size()))
+                               .sorted(Comparator.comparing(GovernanceNamespaceInfo::namespace))
+                               .toList();
+    }
+
+    @Override
+    public GovernanceMatchResult matchGovernanceAct(String content, Optional<String> messageType) {
+        if (content == null || content.isBlank()) {
+            throw new IllegalArgumentException("content is required");
+        }
+        MessageType        type   = messageType.map(mt -> MessageType.valueOf(mt.toUpperCase())).orElse(null);
+        GovernanceActMatch result = matchingService.match(content, type);
+        return switch (result) {
+            case GovernanceActMatch.Matched m -> GovernanceMatchResult.matched(m.namespace(), m.templateName(), m.fields(), m.score());
+            case GovernanceActMatch.NearMiss n -> GovernanceMatchResult.nearMiss(n.namespace(), n.suggestedTemplate(), n.suggestedFormat());
+            case GovernanceActMatch.Unmatched u -> GovernanceMatchResult.unmatched();
+        };
+    }
+
+    @Override
+    public List<GovernanceLedgerMatch> governanceMatches(UUID channelId, Optional<Long> afterSequence, Optional<Integer> limit) {
+        int maxResults = limit.orElse(50);
+        return matchReader.findGovernanceMatches(
+                channelId, afterSequence.orElse(null), maxResults, currentPrincipal.tenancyId());
+    }
+
+    @Override
+    public GovernanceCorpusStats governanceCorpusStats() {
+        List<GovernanceNamespaceInfo> namespaces     = governanceNamespaces();
+        int                           totalTemplates = namespaces.stream().mapToInt(GovernanceNamespaceInfo::templateCount).sum();
+        int totalPatterns = templateRegistry.namespaces().stream()
+                                            .flatMap(ns -> templateRegistry.schemas(ns).stream())
+                                            .mapToInt(s -> s.patterns().size())
+                                            .sum();
+        return new GovernanceCorpusStats(namespaces.size(), totalTemplates, totalPatterns, namespaces);
     }
 
     private List<Commitment> resolveCommitments(CommitmentQuery query) {

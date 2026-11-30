@@ -1,19 +1,28 @@
 package io.casehub.qhorus.graphql.governance;
 
+import io.casehub.platform.api.identity.CurrentPrincipal;
+import io.casehub.qhorus.api.governance.GovernanceActCatalogue;
+import io.casehub.qhorus.api.governance.GovernanceActMatch;
+import io.casehub.qhorus.api.governance.GovernanceLedgerMatch;
+import io.casehub.qhorus.api.governance.GovernanceMatchReader;
 import io.casehub.qhorus.api.message.Commitment;
 import io.casehub.qhorus.api.message.CommitmentPage;
 import io.casehub.qhorus.api.message.CommitmentQuery;
 import io.casehub.qhorus.api.message.CommitmentState;
+import io.casehub.qhorus.api.message.MessageType;
 import io.casehub.qhorus.api.store.CommitmentReader;
 import io.casehub.qhorus.api.store.WatchdogStore;
 import io.casehub.qhorus.api.store.query.WatchdogQuery;
 import io.casehub.qhorus.api.watchdog.Watchdog;
 import io.casehub.qhorus.api.watchdog.WatchdogConditionType;
+import io.casehub.qhorus.runtime.governance.GovernanceActMatchingService;
+import io.casehub.template.registry.UnifiedTemplateRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -27,15 +36,27 @@ import static org.mockito.Mockito.when;
 
 class GovernanceServiceTest {
 
-    private GovernanceService service;
-    private CommitmentReader commitmentReader;
-    private WatchdogStore watchdogStore;
+    private GovernanceService            service;
+    private CommitmentReader             commitmentReader;
+    private WatchdogStore                watchdogStore;
+    private GovernanceActMatchingService matchingService;
+    private GovernanceActCatalogue       catalogue;
+    private UnifiedTemplateRegistry      templateRegistry;
+    private GovernanceMatchReader        matchReader;
+    private CurrentPrincipal             currentPrincipal;
 
     @BeforeEach
     void setUp() {
         commitmentReader = mock(CommitmentReader.class);
-        watchdogStore = mock(WatchdogStore.class);
-        service = new GovernanceService(commitmentReader, watchdogStore);
+        watchdogStore    = mock(WatchdogStore.class);
+        matchingService  = mock(GovernanceActMatchingService.class);
+        catalogue        = mock(GovernanceActCatalogue.class);
+        templateRegistry = mock(UnifiedTemplateRegistry.class);
+        matchReader      = mock(GovernanceMatchReader.class);
+        currentPrincipal = mock(CurrentPrincipal.class);
+        when(currentPrincipal.tenancyId()).thenReturn("DEFAULT");
+        service = new GovernanceService(commitmentReader, watchdogStore,
+                                        matchingService, catalogue, templateRegistry, matchReader, currentPrincipal);
     }
 
     @Test
@@ -51,11 +72,11 @@ class GovernanceServiceTest {
 
     @Test
     void commitmentsFiltersByChannelAndState() {
-        UUID channelId = UUID.randomUUID();
-        Commitment c = createCommitment(CommitmentState.FULFILLED);
+        UUID       channelId = UUID.randomUUID();
+        Commitment c         = createCommitment(CommitmentState.FULFILLED);
         when(commitmentReader.findByState(CommitmentState.FULFILLED, channelId)).thenReturn(List.of(c));
 
-        var query = new CommitmentQuery(channelId, CommitmentState.FULFILLED, null, null, 0, 10, null);
+        var            query  = new CommitmentQuery(channelId, CommitmentState.FULFILLED, null, null, 0, 10, null);
         CommitmentPage result = service.commitments(query);
 
         assertThat(result.items()).hasSize(1);
@@ -66,7 +87,7 @@ class GovernanceServiceTest {
         Commitment c = createCommitment(CommitmentState.OPEN);
         when(commitmentReader.findOpenByObligor("agent-1")).thenReturn(List.of(c));
 
-        var query = new CommitmentQuery(null, null, "agent-1", null, null, null, null);
+        var            query  = new CommitmentQuery(null, null, "agent-1", null, null, null, null);
         CommitmentPage result = service.commitments(query);
 
         assertThat(result.items()).hasSize(1);
@@ -80,7 +101,7 @@ class GovernanceServiceTest {
                 createCommitment(CommitmentState.OPEN));
         when(commitmentReader.findAllOpen()).thenReturn(many);
 
-        var query = new CommitmentQuery(null, null, null, null, 0, 2, null);
+        var            query  = new CommitmentQuery(null, null, null, null, 0, 2, null);
         CommitmentPage result = service.commitments(query);
 
         assertThat(result.items()).hasSize(2);
@@ -185,15 +206,118 @@ class GovernanceServiceTest {
         verify(watchdogStore, never()).delete(any());
     }
 
+    // ── Governance act matching tools ──────────────────────────────────────
+
+    @Test
+    void governanceNamespacesReturnsSortedList() {
+        when(templateRegistry.namespaces()).thenReturn(java.util.Set.of("governance:task", "governance:review"));
+        when(templateRegistry.schemas("governance:task")).thenReturn(List.of(
+                mock(io.casehub.template.registry.TemplateSchema.class)));
+        when(templateRegistry.schemas("governance:review")).thenReturn(List.of(
+                mock(io.casehub.template.registry.TemplateSchema.class),
+                mock(io.casehub.template.registry.TemplateSchema.class)));
+
+        var result = service.governanceNamespaces();
+
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).namespace()).isEqualTo("governance:review");
+        assertThat(result.get(0).templateCount()).isEqualTo(2);
+        assertThat(result.get(1).namespace()).isEqualTo("governance:task");
+        assertThat(result.get(1).templateCount()).isEqualTo(1);
+    }
+
+    @Test
+    void matchGovernanceActReturnsMatched() {
+        var matched = new GovernanceActMatch.Matched("governance:task", "assignment",
+                                                     Map.of("assignee", "agent-1"), 0.95);
+        when(matchingService.match("I assign this to agent-1", MessageType.COMMAND)).thenReturn(matched);
+
+        var result = service.matchGovernanceAct("I assign this to agent-1", Optional.of("COMMAND"));
+
+        assertThat(result.outcome()).isEqualTo("matched");
+        assertThat(result.namespace()).isEqualTo("governance:task");
+        assertThat(result.templateName()).isEqualTo("assignment");
+        assertThat(result.fields()).containsEntry("assignee", "agent-1");
+        assertThat(result.score()).isEqualTo(0.95);
+    }
+
+    @Test
+    void matchGovernanceActReturnsNearMiss() {
+        var nearMiss = new GovernanceActMatch.NearMiss("governance:task", "assignment",
+                                                       "I assign {task} to {assignee}");
+        when(matchingService.match("assign stuff", null)).thenReturn(nearMiss);
+
+        var result = service.matchGovernanceAct("assign stuff", Optional.empty());
+
+        assertThat(result.outcome()).isEqualTo("near_miss");
+        assertThat(result.suggestedFormat()).isEqualTo("I assign {task} to {assignee}");
+    }
+
+    @Test
+    void matchGovernanceActReturnsUnmatched() {
+        when(matchingService.match("hello world", null)).thenReturn(new GovernanceActMatch.Unmatched());
+
+        var result = service.matchGovernanceAct("hello world", Optional.empty());
+
+        assertThat(result.outcome()).isEqualTo("unmatched");
+    }
+
+    @Test
+    void matchGovernanceActThrowsOnBlankContent() {
+        assertThatThrownBy(() -> service.matchGovernanceAct("  ", Optional.empty()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void governanceMatchesDelegatesToReader() {
+        UUID channelId = UUID.randomUUID();
+        var match = new GovernanceLedgerMatch(UUID.randomUUID(), channelId, "COMMAND",
+                                              "agent-1", "governance:task", "assignment", "{}", 0.9, Instant.now());
+        when(matchReader.findGovernanceMatches(channelId, null, 50, "DEFAULT"))
+                .thenReturn(List.of(match));
+
+        var result = service.governanceMatches(channelId, Optional.empty(), Optional.empty());
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).templateNamespace()).isEqualTo("governance:task");
+    }
+
+    @Test
+    void governanceMatchesRespectsLimitAndAfterSequence() {
+        UUID channelId = UUID.randomUUID();
+        when(matchReader.findGovernanceMatches(channelId, 10L, 5, "DEFAULT"))
+                .thenReturn(List.of());
+
+        var result = service.governanceMatches(channelId, Optional.of(10L), Optional.of(5));
+
+        assertThat(result).isEmpty();
+        verify(matchReader).findGovernanceMatches(channelId, 10L, 5, "DEFAULT");
+    }
+
+    @Test
+    void governanceCorpusStatsAggregates() {
+        when(templateRegistry.namespaces()).thenReturn(java.util.Set.of("governance:task"));
+        var schema = mock(io.casehub.template.registry.TemplateSchema.class);
+        when(schema.patterns()).thenReturn(List.of("pattern1", "pattern2"));
+        when(templateRegistry.schemas("governance:task")).thenReturn(List.of(schema));
+
+        var result = service.governanceCorpusStats();
+
+        assertThat(result.namespaceCount()).isEqualTo(1);
+        assertThat(result.templateCount()).isEqualTo(1);
+        assertThat(result.patternCount()).isEqualTo(2);
+        assertThat(result.namespaces()).hasSize(1);
+    }
+
 
     private Commitment createCommitment(CommitmentState state) {
         return Commitment.builder()
-                .id(UUID.randomUUID())
-                .channelId(UUID.randomUUID())
-                .requester("requester")
-                .obligor("obligor")
-                .state(state)
-                .createdAt(Instant.now())
-                .build();
+                         .id(UUID.randomUUID())
+                         .channelId(UUID.randomUUID())
+                         .requester("requester")
+                         .obligor("obligor")
+                         .state(state)
+                         .createdAt(Instant.now())
+                         .build();
     }
 }

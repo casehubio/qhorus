@@ -435,6 +435,30 @@ public class MessageLedgerEntryRepository implements MessageLedgerReader {
         });
     }
 
+    public List<MessageLedgerEntry> findGovernanceMatches(UUID channelId, Long afterSequence,
+                                                          int limit, String tenancyId) {
+        StringBuilder jpql = new StringBuilder(
+                "SELECT e FROM MessageLedgerEntry e WHERE e.subjectId = ?1"
+                + " AND e.tenancyId = ?2 AND e.templateNamespace IS NOT NULL");
+        List<Object> params = new java.util.ArrayList<>();
+        params.add(channelId);
+        params.add(tenancyId(tenancyId));
+
+        if (afterSequence != null) {
+            jpql.append(" AND e.sequenceNumber > ?").append(params.size() + 1);
+            params.add(afterSequence.intValue());
+        }
+        jpql.append(" ORDER BY e.sequenceNumber ASC");
+
+        TypedQuery<MessageLedgerEntry> query = em.createQuery(jpql.toString(), MessageLedgerEntry.class);
+        for (int i = 0; i < params.size(); i++) {
+            query.setParameter(i + 1, params.get(i));
+        }
+        query.setMaxResults(limit);
+        return query.getResultList();
+    }
+
+
     /**
      * Returns the earliest entry in a correlation thread in {@code tenancyId} with a non-null
      * {@code subjectId}. Used at write time to propagate the domain subject from the originating
