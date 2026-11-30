@@ -85,21 +85,21 @@ templates:
       - "rejected: ${reason}"
       - "declining — ${reason}"
       - "I cannot approve this because ${reason}"
-      - "rejected, consider ${alternative_suggested} instead"
+      - "rejected, consider ${alternativeSuggested} instead"
       - "this doesn't meet the bar — ${reason}"
       - "rejecting within ${scope}: ${reason}"
       - "no — ${reason}"
       - "I'm rejecting this, ${reason}"
       - "not approved: ${reason}"
-      - "rejected — suggest ${alternative_suggested}"
+      - "rejected — suggest ${alternativeSuggested}"
       - "${reason}, so I'm declining"
-      - "decline — ${reason}. Alternative: ${alternative_suggested}"
+      - "decline — ${reason}. Alternative: ${alternativeSuggested}"
       - "this needs more work: ${reason}"
       - "rejecting ${scope} because ${reason}"
     variables:
       reason:
         type: string
-      alternative_suggested:
+      alternativeSuggested:
         type: string
         required: false
       scope:

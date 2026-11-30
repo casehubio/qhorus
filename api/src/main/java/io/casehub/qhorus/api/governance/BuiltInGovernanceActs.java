@@ -85,7 +85,7 @@ public final class BuiltInGovernanceActs {
             "rejection",
             List.of(
                     new Field("reason", FieldType.STRING, true),
-                    new Field("alternative_suggested", FieldType.STRING, false),
+                    new Field("alternativeSuggested", FieldType.STRING, false),
                     new Field("scope", FieldType.STRING, false)),
             List.of(MessageType.DECLINE));
 

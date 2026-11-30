@@ -72,6 +72,11 @@
       <groupId>com.github.ben-manes.caffeine</groupId>
       <artifactId>caffeine</artifactId>
     </dependency>
+    <dependency>
+      <groupId>io.casehub</groupId>
+      <artifactId>casehub-platform-template-registry-api</artifactId>
+      <version>${casehub.version}</version>
+    </dependency>
 
     <!-- Test -->
     <dependency>
