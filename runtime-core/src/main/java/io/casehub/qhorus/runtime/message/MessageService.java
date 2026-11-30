@@ -108,6 +108,7 @@ public class MessageService implements ConsumerMessaging {
     private final io.casehub.qhorus.api.channel.ParticipationPolicyMode globalParticipationPolicy;
 
     private ChannelGateway channelGateway;
+    private io.casehub.qhorus.runtime.governance.GovernanceActDetector governanceActDetector;
 
     private static final Set<MessageType> RESOLUTION_TYPES = Set.of(
             MessageType.DONE, MessageType.FAILURE, MessageType.DECLINE, MessageType.RESPONSE);
@@ -212,6 +213,10 @@ public class MessageService implements ConsumerMessaging {
 
     public void setChannelGateway(ChannelGateway channelGateway) {
         this.channelGateway = channelGateway;
+    }
+
+    public void setGovernanceActDetector(io.casehub.qhorus.runtime.governance.GovernanceActDetector detector) {
+        this.governanceActDetector = detector;
     }
 
     @Transactional
@@ -605,6 +610,19 @@ public class MessageService implements ConsumerMessaging {
                         dispatch.causedByEntryId(), dispatch.actorType(), dispatch.deadline(),
                         dispatch.telemetry(), effectiveTenancyId, dispatch.topic(),
                         dispatch.correctsMessageId(), dispatch.retraction());
+        if (governanceActDetector != null && config.governance().matching().enabled()
+                && dispatch.content() != null && dispatch.type() != MessageType.EVENT) {
+            try {
+                var govAdvisories = governanceActDetector.detect(
+                        dispatch.content(), dispatch.type(), dispatch.sender(), dispatch.channelId());
+                if (!govAdvisories.isEmpty()) {
+                    advisories = new ArrayList<>(advisories);
+                    advisories.addAll(govAdvisories);
+                }
+            } catch (Exception e) {
+                LOG.warnf(e, "Governance act detection failed for message in channel %s", dispatch.channelId());
+            }
+        }
         final LedgerWriteOutcome ledgerOutcome =
                 ledgerRecorder.record(dispatchWithTenancy, messageId, storedCommitmentId, occurredAt, routingOutcome, advisories);
 

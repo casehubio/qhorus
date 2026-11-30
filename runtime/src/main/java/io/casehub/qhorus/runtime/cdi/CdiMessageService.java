@@ -62,7 +62,9 @@ public class CdiMessageService extends MessageService {
                              Event<io.casehub.qhorus.api.spi.ProtocolEvaluationEvent> protocolEvaluationEvents,
                              Event<io.casehub.qhorus.api.gateway.ChannelActivityBroadcaster.ChannelActivityEvent> activityEvents,
                              io.casehub.qhorus.api.store.ChannelMembershipStore channelMembershipStore,
-                             io.casehub.qhorus.api.spi.MeshAutoRegistrar meshAutoRegistrar) {
+                             io.casehub.qhorus.api.spi.MeshAutoRegistrar meshAutoRegistrar,
+                             io.casehub.qhorus.runtime.governance.GovernanceActMatchingService governanceActMatchingService,
+                             com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
         super(channelService, crossTenantChannelStore, currentPrincipal,
               messageStore, commitmentService, messageTypePolicy, rateLimiter, config,
               obligorTrustPolicy, tsr, instanceService, deliverySignalQueue, topicService,
@@ -83,6 +85,8 @@ public class CdiMessageService extends MessageService {
               config.correction().maxPerMessage(),
               meshAutoRegistrar,
               config.mesh().participationPolicy());
+        setGovernanceActDetector(new io.casehub.qhorus.runtime.governance.GovernanceActDetector(
+                governanceActMatchingService, commitmentStore, objectMapper));
     }
 
     CdiMessageService() {}
