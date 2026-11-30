@@ -5,3 +5,4 @@
 | [2026-10-25-mdp01-who-posted-that.md](2026-10-25-mdp01-who-posted-that.md) | 2026-10-25 | Configurable mesh participation enforcement — OPEN/AUTO_REGISTER/ENFORCE modes with three-level config cascade and MeshAutoRegistrar SPI |
 | [2026-11-27-mdp01-template-match-ledger.md](2026-11-27-mdp01-template-match-ledger.md) | 2026-11-27 | Template match fields in the normative ledger — structured governance evidence from protocol evaluation to audit trail |
 | [2026-11-30-mdp01-governance-extraction-design.md](2026-11-30-mdp01-governance-extraction-design.md) | 2026-11-30 | Design evolution: composable governance extraction with NLP_DETECT as the durable consistency baseline |
+| [2026-11-30-mdp02-governance-act-catalogue.md](2026-11-30-mdp02-governance-act-catalogue.md) | 2026-11-30 | The governance act catalogue — 11 templates with variation corpus, from speech act taxonomy to structured extraction targets |
