@@ -27,6 +27,13 @@ class QhorusProcessor {
     }
 
     @BuildStep
+    NativeImageResourcePatternsBuildItem registerCorpusResources() {
+        return NativeImageResourcePatternsBuildItem.builder()
+                .includeGlob("corpus/governance/*.yaml")
+                .build();
+    }
+
+    @BuildStep
     List<AdditionalJpaModelBuildItem> registerEntities() {
         return List.of(
                 new AdditionalJpaModelBuildItem("io.casehub.qhorus.runtime.channel.ChannelEntity"),

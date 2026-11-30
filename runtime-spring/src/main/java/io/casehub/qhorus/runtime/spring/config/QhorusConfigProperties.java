@@ -59,8 +59,12 @@ public class QhorusConfigProperties implements QhorusConfig {
     @Override
     public Identity identity() {return null;}
 
+    private GovernanceProps governance = new GovernanceProps();
+
     @Override
-    public Governance governance() {return new GovernanceProps();}
+    public Governance governance() {return governance;}
+
+    public void setGovernance(GovernanceProps governance) {this.governance = governance;}
 
     @Override
     public Map<String, ApiKeyEntry> apiKeys() {return Map.of();}

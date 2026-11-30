@@ -41,9 +41,11 @@ public class GovernanceActMatchingService {
             TemplateMatch result = registry.match(namespace, content);
 
             if (result instanceof TemplateMatch.Matched matched) {
-                return new GovernanceActMatch.Matched(
-                        matched.namespace(), matched.templateName(),
-                        matched.fields(), matched.score());
+                if (appliesToType(matched.namespace(), matched.templateName(), messageType)) {
+                    return new GovernanceActMatch.Matched(
+                            matched.namespace(), matched.templateName(),
+                            matched.fields(), matched.score());
+                }
             }
             if (result instanceof TemplateMatch.NearMiss nearMiss
                     && bestNearMiss == null) {
@@ -57,6 +59,14 @@ public class GovernanceActMatchingService {
             return bestNearMiss;
         }
         return new GovernanceActMatch.Unmatched();
+    }
+
+    private boolean appliesToType(String namespace, String templateName,
+                                   MessageType messageType) {
+        return catalogue.findByQualifiedName(namespace + ":" + templateName)
+                .map(t -> t.applicableTypes().isEmpty()
+                        || t.applicableTypes().contains(messageType))
+                .orElse(true);
     }
 
     public Set<String> resolveNamespaces(MessageType messageType) {

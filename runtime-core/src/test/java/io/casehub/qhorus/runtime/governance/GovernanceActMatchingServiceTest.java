@@ -79,9 +79,18 @@ class GovernanceActMatchingServiceTest {
     void filtersOutInapplicableTypes_assignmentOnQuery() {
         GovernanceActMatch result = service.match(
                 "assigning bug-fix-123 to agent-alpha", MessageType.QUERY);
-        if (result instanceof GovernanceActMatch.Matched m) {
-            assertNotEquals("assignment", m.templateName());
-        }
+        assertFalse(result instanceof GovernanceActMatch.Matched m
+                        && "assignment".equals(m.templateName()),
+                "assignment template should not match QUERY type");
+    }
+
+    @Test
+    void filtersOutInapplicableTypes_approvalOnQuery() {
+        GovernanceActMatch result = service.match(
+                "I approve the design", MessageType.QUERY);
+        assertFalse(result instanceof GovernanceActMatch.Matched m
+                        && "approval".equals(m.templateName()),
+                "approval template should not match QUERY type");
     }
 
     @Test
