@@ -75,6 +75,7 @@ templates:
         type: string
       scope:
         type: string
+        required: false
       criteria:
         type: string
         required: false

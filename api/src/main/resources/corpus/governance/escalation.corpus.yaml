@@ -23,6 +23,7 @@ templates:
         type: string
       level:
         type: string
+        required: false
       reason:
         type: string
         required: false

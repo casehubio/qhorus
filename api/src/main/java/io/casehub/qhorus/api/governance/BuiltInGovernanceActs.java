@@ -7,11 +7,8 @@ import io.casehub.qhorus.api.governance.GovernanceActTemplate.FieldType;
 import io.casehub.qhorus.api.message.MessageType;
 
 /**
- * The initial governance act templates — the practical first slice of the catalogue.
- *
- * <p>Three templates covering the most common governance acts in multi-agent
- * coordination: vote, approval, and assignment. Additional templates are added
- * as the system observes what governance acts actually occur in practice.
+ * Built-in governance act templates — the full catalogue of 11 templates covering
+ * all speech act types in multi-agent coordination.
  *
  * <p>Refs casehubio/qhorus#551, #548.
  */
@@ -60,7 +57,7 @@ public final class BuiltInGovernanceActs {
             "review_request",
             List.of(
                     new Field("artifact", FieldType.STRING, true),
-                    new Field("scope", FieldType.STRING, true),
+                    new Field("scope", FieldType.STRING, false),
                     new Field("criteria", FieldType.STRING, false)),
             List.of(MessageType.QUERY));
 
@@ -69,7 +66,7 @@ public final class BuiltInGovernanceActs {
             "escalation",
             List.of(
                     new Field("issue", FieldType.STRING, true),
-                    new Field("level", FieldType.STRING, true),
+                    new Field("level", FieldType.STRING, false),
                     new Field("reason", FieldType.STRING, false)),
             List.of(MessageType.COMMAND));
 
@@ -78,7 +75,7 @@ public final class BuiltInGovernanceActs {
             "proposal",
             List.of(
                     new Field("action", FieldType.STRING, true),
-                    new Field("justification", FieldType.STRING, true),
+                    new Field("justification", FieldType.STRING, false),
                     new Field("deadline", FieldType.STRING, false),
                     new Field("alternatives", FieldType.STRING, false)),
             List.of(MessageType.PROPOSE));

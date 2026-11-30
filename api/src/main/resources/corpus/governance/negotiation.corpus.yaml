@@ -23,6 +23,7 @@ templates:
         type: string
       justification:
         type: string
+        required: false
       deadline:
         type: string
         required: false
