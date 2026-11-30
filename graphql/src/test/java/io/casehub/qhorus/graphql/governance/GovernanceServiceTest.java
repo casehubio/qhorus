@@ -16,7 +16,7 @@ import io.casehub.qhorus.api.store.query.WatchdogQuery;
 import io.casehub.qhorus.api.watchdog.Watchdog;
 import io.casehub.qhorus.api.watchdog.WatchdogConditionType;
 import io.casehub.qhorus.runtime.governance.GovernanceActMatchingService;
-import io.casehub.template.registry.UnifiedTemplateRegistry;
+import io.casehub.template.registry.InMemoryTemplateRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -41,7 +41,7 @@ class GovernanceServiceTest {
     private WatchdogStore                watchdogStore;
     private GovernanceActMatchingService matchingService;
     private GovernanceActCatalogue       catalogue;
-    private UnifiedTemplateRegistry      templateRegistry;
+    private InMemoryTemplateRegistry      templateRegistry;
     private GovernanceMatchReader        matchReader;
     private CurrentPrincipal             currentPrincipal;
 
@@ -51,7 +51,7 @@ class GovernanceServiceTest {
         watchdogStore    = mock(WatchdogStore.class);
         matchingService  = mock(GovernanceActMatchingService.class);
         catalogue        = mock(GovernanceActCatalogue.class);
-        templateRegistry = mock(UnifiedTemplateRegistry.class);
+        templateRegistry = mock(InMemoryTemplateRegistry.class);
         matchReader      = mock(GovernanceMatchReader.class);
         currentPrincipal = mock(CurrentPrincipal.class);
         when(currentPrincipal.tenancyId()).thenReturn("DEFAULT");

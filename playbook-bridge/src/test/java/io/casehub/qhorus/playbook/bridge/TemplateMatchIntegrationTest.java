@@ -22,7 +22,9 @@ import io.casehub.template.registry.TemplateDefinition;
 import io.casehub.template.registry.TemplateMatch;
 import io.casehub.template.registry.TemplateNamespace;
 import io.casehub.template.registry.nlp.NlpTemplateRegistry;
-import io.casehub.template.registry.nlp.svo.OpenNlpTokenizer;
+import io.casehub.template.registry.LanguageFamilyRegistry;
+import io.casehub.template.registry.nlp.svo.OpenNlpTokenizerFactory;
+import io.casehub.template.registry.nlp.svo.SvoMatchingStrategy;
 import io.casehub.yaml.core.resolver.VariableConstraint;
 
 /**
@@ -61,7 +63,11 @@ class TemplateMatchIntegrationTest {
      */
     @BeforeEach
     void defineGovernanceVocabulary() {
-        registry = new NlpTemplateRegistry(new OpenNlpTokenizer());
+        var familyRegistry = new LanguageFamilyRegistry();
+        familyRegistry.register("en", "svo");
+        registry = new NlpTemplateRegistry(
+                new OpenNlpTokenizerFactory(), familyRegistry,
+                Map.of("svo", new SvoMatchingStrategy()), 0.5);
 
         var vote = TemplateDefinition.builder("vote")
                 .pattern("I ${decision} this ${subject}[ because ${rationale}]")

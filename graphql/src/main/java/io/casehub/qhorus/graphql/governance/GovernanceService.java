@@ -20,7 +20,7 @@ import io.casehub.qhorus.api.watchdog.Watchdog;
 import io.casehub.qhorus.api.watchdog.WatchdogAction;
 import io.casehub.qhorus.api.watchdog.WatchdogConditionType;
 import io.casehub.qhorus.runtime.governance.GovernanceActMatchingService;
-import io.casehub.template.registry.UnifiedTemplateRegistry;
+import io.casehub.template.registry.InMemoryTemplateRegistry;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import java.util.ArrayList;
@@ -36,14 +36,14 @@ public class GovernanceService implements GovernanceApi {
     private final WatchdogStore                watchdogStore;
     private final GovernanceActMatchingService matchingService;
     private final GovernanceActCatalogue       catalogue;
-    private final UnifiedTemplateRegistry      templateRegistry;
+    private final InMemoryTemplateRegistry      templateRegistry;
     private final GovernanceMatchReader        matchReader;
     private final CurrentPrincipal             currentPrincipal;
 
     public GovernanceService(CommitmentReader commitmentReader, WatchdogStore watchdogStore,
                              GovernanceActMatchingService matchingService,
                              GovernanceActCatalogue catalogue,
-                             UnifiedTemplateRegistry templateRegistry,
+                             InMemoryTemplateRegistry templateRegistry,
                              GovernanceMatchReader matchReader,
                              CurrentPrincipal currentPrincipal) {
         this.commitmentReader = commitmentReader;
