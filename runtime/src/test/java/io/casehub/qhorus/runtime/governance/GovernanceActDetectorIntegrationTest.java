@@ -202,4 +202,99 @@ class GovernanceActDetectorIntegrationTest {
                                                          .filter(a -> "governance:structured".equals(a.source()))
                                                          .findFirst()).isEmpty();
     }
+
+    @Test
+    void dispatchWithCorpusMatch_upgradesScore() {
+        String channelName = "test-corpus-" + UUID.randomUUID().toString().substring(0, 8);
+
+        var channel = QuarkusTransaction.requiringNew().call(() -> {
+            var ch = channelService.create(ChannelCreateRequest.builder(channelName).build());
+            return channelService.setPolicyOverrides(ch.id(),
+                                                     java.util.Map.of("governance-layers", "CORPUS_MATCH"));
+        });
+
+        var result = QuarkusTransaction.requiringNew().call(() ->
+                                                                    messageService.dispatch(MessageDispatch.builder()
+                                                                                                           .channelId(channel.id())
+                                                                                                           .sender("agent-tester")
+                                                                                                           .type(MessageType.COMMAND)
+                                                                                                           .content("assigning security-audit to agent-alpha")
+                                                                                                           .actorType(ActorType.AGENT)
+                                                                                                           .build()));
+
+        QuarkusTransaction.requiringNew().run(() -> {
+            var entry = ledgerRepo.findByMessageId(result.messageId());
+            assertTrue(entry.isPresent());
+            var e = entry.get();
+            assertEquals("governance:task", e.templateNamespace);
+            assertEquals("assignment", e.templateName);
+            assertEquals(1.0, e.templateScore, 0.001);
+        });
+    }
+
+    @Test
+    void dispatchWithCorpusMatchAndStructured_bothPresent() {
+        String channelName = "test-both-" + UUID.randomUUID().toString().substring(0, 8);
+
+        var channel = QuarkusTransaction.requiringNew().call(() -> {
+            var ch = channelService.create(ChannelCreateRequest.builder(channelName).build());
+            return channelService.setPolicyOverrides(ch.id(),
+                                                     java.util.Map.of("governance-layers", "MCP_STRUCTURED,CORPUS_MATCH"));
+        });
+
+        var result = QuarkusTransaction.requiringNew().call(() -> {
+            structuredDeclarationHolder.set(
+                    new io.casehub.qhorus.api.governance.StructuredDeclaration(
+                            "governance:task", "assignment",
+                            java.util.Map.of("task", "bug-123", "assignee", "agent-alpha")));
+            try {
+                return messageService.dispatch(MessageDispatch.builder()
+                                                              .channelId(channel.id())
+                                                              .sender("agent-tester")
+                                                              .type(MessageType.COMMAND)
+                                                              .content("assigning bug-123 to agent-alpha")
+                                                              .actorType(ActorType.AGENT)
+                                                              .build());
+            } finally {
+                structuredDeclarationHolder.clear();
+            }
+        });
+
+        QuarkusTransaction.requiringNew().run(() -> {
+            var entry = ledgerRepo.findByMessageId(result.messageId());
+            assertTrue(entry.isPresent());
+            var e = entry.get();
+            assertEquals("governance:task", e.templateNamespace);
+            assertEquals("assignment", e.templateName);
+            assertEquals(1.0, e.templateScore, 0.001);
+        });
+
+        org.assertj.core.api.Assertions.assertThat(result.advisories().stream().map(a -> a.source()).toList())
+                                       .contains("governance:structured", "governance:corpus");
+    }
+
+    @Test
+    void dispatchWithoutCorpusMatch_detectSource() {
+        String channelName = "test-baseline-" + UUID.randomUUID().toString().substring(0, 8);
+
+        var channel = QuarkusTransaction.requiringNew().call(() ->
+                                                                     channelService.create(ChannelCreateRequest.builder(channelName).build()));
+
+        var result = QuarkusTransaction.requiringNew().call(() ->
+                                                                    messageService.dispatch(MessageDispatch.builder()
+                                                                                                           .channelId(channel.id())
+                                                                                                           .sender("agent-tester")
+                                                                                                           .type(MessageType.COMMAND)
+                                                                                                           .content("assigning security-audit to agent-alpha")
+                                                                                                           .actorType(ActorType.AGENT)
+                                                                                                           .build()));
+
+        org.assertj.core.api.Assertions.assertThat(result.advisories().stream()
+                                                         .filter(a -> "governance:corpus".equals(a.source()))
+                                                         .findFirst()).isEmpty();
+
+        org.assertj.core.api.Assertions.assertThat(result.advisories().stream()
+                                                         .filter(a -> "governance:detect".equals(a.source()))
+                                                         .findFirst()).isPresent();
+    }
 }

@@ -10,6 +10,10 @@ import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
+import io.casehub.qhorus.api.governance.GovernanceExtractionLayer;
+
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 
@@ -83,8 +87,16 @@ public class ChannelConfigBootstrap {
             builder.rateLimitPerInstance(cfg.rateLimitPerInstance().getAsInt());
         cfg.routingTrustThreshold().ifPresent(builder::routingTrustThreshold);
         cfg.trackDelivery().ifPresent(builder::trackDelivery);
-        if (!cfg.policyOverrides().isEmpty())
-            builder.policyOverrides(cfg.policyOverrides());
+        var mergedOverrides = new HashMap<>(cfg.policyOverrides());
+        cfg.governanceLayers().ifPresent(layers -> {
+            if (!layers.isEmpty()) {
+                mergedOverrides.put("governance-layers",
+                        GovernanceExtractionLayer.toCsv(EnumSet.copyOf(layers)));
+            }
+        });
+        if (!mergedOverrides.isEmpty()) {
+            builder.policyOverrides(mergedOverrides);
+        }
         if (!cfg.metadata().isEmpty())
             builder.metadata(cfg.metadata());
 
@@ -235,6 +247,17 @@ public class ChannelConfigBootstrap {
                 drifts.add(new ChannelDrift(name, "policyOverrides", declared.toString(), String.valueOf(existing.policyOverrides())));
             }
         }
+
+        cfg.governanceLayers().ifPresent(declared -> {
+            var expected = declared.isEmpty() ? java.util.Set.<GovernanceExtractionLayer>of()
+                    : EnumSet.copyOf(declared);
+            var current = io.casehub.qhorus.runtime.governance.GovernanceLayerResolver.resolve(existing);
+            if (!expected.equals(current)) {
+                drifts.add(new ChannelDrift(name, "governanceLayers",
+                        GovernanceExtractionLayer.toCsv(expected),
+                        GovernanceExtractionLayer.toCsv(current)));
+            }
+        });
 
         return drifts;
     }

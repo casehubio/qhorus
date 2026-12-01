@@ -1,6 +1,7 @@
 package io.casehub.qhorus.runtime.config;
 
 import io.casehub.qhorus.api.channel.ChannelSemantic;
+import io.casehub.qhorus.api.governance.GovernanceExtractionLayer;
 import io.casehub.qhorus.api.channel.ChannelVisibility;
 import io.casehub.qhorus.api.channel.EnforcementMode;
 import io.casehub.qhorus.api.channel.ParticipationPolicyMode;
@@ -79,6 +80,8 @@ public interface QhorusConfig {
         Optional<Double> routingTrustThreshold();
 
         Optional<Boolean> trackDelivery();
+
+        Optional<List<GovernanceExtractionLayer>> governanceLayers();
 
         Optional<String> space();
 

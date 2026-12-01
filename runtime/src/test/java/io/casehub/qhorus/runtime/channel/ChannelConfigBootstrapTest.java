@@ -400,6 +400,9 @@ class ChannelConfigBootstrapTest {
         public Optional<Boolean> trackDelivery()                                                     {return Optional.ofNullable(trackDeliveryValue);}
 
         @Override
+        public Optional<java.util.List<io.casehub.qhorus.api.governance.GovernanceExtractionLayer>> governanceLayers() {return Optional.empty();}
+
+        @Override
         public Optional<String> space()                                                              {return Optional.ofNullable(spaceValue);}
 
         @Override
