@@ -169,7 +169,7 @@ class ChannelConfigBootstrapTest {
     void policyOverridesIncludedInRequest() {
         var cfg = new StubChannelConfig(ChannelSemantic.APPEND, null, null, null, null, null,
                                         null, null, null, null, null, null, null, null, null, null, null,
-                                        Map.of("max_open_queries", "5"), null, null, null);
+                                        Map.of("max_open_queries", "5"), null, null, null, null);
         var bootstrap = bootstrap(Map.of("governed", cfg));
         when(channelService.findOrCreate(any()))
                 .thenReturn(new FindOrCreateResult(stubChannel("governed", ChannelSemantic.APPEND), true));
@@ -185,7 +185,7 @@ class ChannelConfigBootstrapTest {
     void policyOverridesDriftDetected() {
         var cfg = new StubChannelConfig(ChannelSemantic.APPEND, null, null, null, null, null,
                                         null, null, null, null, null, null, null, null, null, null, null,
-                                        Map.of("max_open_queries", "5"), null, null, null);
+                                        Map.of("max_open_queries", "5"), null, null, null, null);
         var existing = Channel.builder("governed").id(UUID.randomUUID()).semantic(ChannelSemantic.APPEND)
                               .policyOverrides(Map.of("max_open_queries", "3"))
                               .tenancyId("default").createdAt(Instant.now()).lastActivityAt(Instant.now()).build();
@@ -197,10 +197,92 @@ class ChannelConfigBootstrapTest {
     }
 
     @Test
+    void governanceLayersMergedIntoPolicyOverrides() {
+        var cfg = new StubChannelConfig(ChannelSemantic.APPEND, null, null, null, null, null,
+                                        null, null, null, null, null, null, null, null, null, null, null,
+                                        null, null, null, null,
+                                        java.util.List.of(io.casehub.qhorus.api.governance.GovernanceExtractionLayer.MCP_STRUCTURED,
+                                                          io.casehub.qhorus.api.governance.GovernanceExtractionLayer.CORPUS_MATCH));
+        var bootstrap = bootstrap(Map.of("governed", cfg));
+        when(channelService.findOrCreate(any()))
+                .thenReturn(new FindOrCreateResult(stubChannel("governed", ChannelSemantic.APPEND), true));
+
+        bootstrap.onStartup(null);
+
+        var captor = ArgumentCaptor.forClass(ChannelCreateRequest.class);
+        verify(channelService).findOrCreate(captor.capture());
+        assertThat(captor.getValue().policyOverrides()).containsEntry("governance-layers", "MCP_STRUCTURED,CORPUS_MATCH");
+    }
+
+    @Test
+    void governanceLayersMergedWithExistingPolicyOverrides() {
+        var cfg = new StubChannelConfig(ChannelSemantic.APPEND, null, null, null, null, null,
+                                        null, null, null, null, null, null, null, null, null, null, null,
+                                        Map.of("max_open_queries", "5"), null, null, null,
+                                        java.util.List.of(io.casehub.qhorus.api.governance.GovernanceExtractionLayer.CORPUS_MATCH));
+        var bootstrap = bootstrap(Map.of("governed", cfg));
+        when(channelService.findOrCreate(any()))
+                .thenReturn(new FindOrCreateResult(stubChannel("governed", ChannelSemantic.APPEND), true));
+
+        bootstrap.onStartup(null);
+
+        var captor = ArgumentCaptor.forClass(ChannelCreateRequest.class);
+        verify(channelService).findOrCreate(captor.capture());
+        assertThat(captor.getValue().policyOverrides())
+                .containsEntry("max_open_queries", "5")
+                .containsEntry("governance-layers", "CORPUS_MATCH");
+    }
+
+    @Test
+    void governanceLayersDriftDetected() {
+        var cfg = new StubChannelConfig(ChannelSemantic.APPEND, null, null, null, null, null,
+                                        null, null, null, null, null, null, null, null, null, null, null,
+                                        null, null, null, null,
+                                        java.util.List.of(io.casehub.qhorus.api.governance.GovernanceExtractionLayer.MCP_STRUCTURED));
+        var existing = Channel.builder("governed").id(UUID.randomUUID()).semantic(ChannelSemantic.APPEND)
+                              .policyOverrides(Map.of("governance-layers", "CORPUS_MATCH"))
+                              .tenancyId("default").createdAt(Instant.now()).lastActivityAt(Instant.now()).build();
+
+        var bootstrap = bootstrap(Map.of("governed", cfg));
+        var drifts    = bootstrap.detectDrift("governed", cfg, existing);
+        assertThat(drifts).anyMatch(d -> "governanceLayers".equals(d.field()));
+    }
+
+    @Test
+    void governanceLayersNoDriftWhenMatching() {
+        var cfg = new StubChannelConfig(ChannelSemantic.APPEND, null, null, null, null, null,
+                                        null, null, null, null, null, null, null, null, null, null, null,
+                                        null, null, null, null,
+                                        java.util.List.of(io.casehub.qhorus.api.governance.GovernanceExtractionLayer.CORPUS_MATCH));
+        var existing = Channel.builder("governed").id(UUID.randomUUID()).semantic(ChannelSemantic.APPEND)
+                              .policyOverrides(Map.of("governance-layers", "CORPUS_MATCH"))
+                              .tenancyId("default").createdAt(Instant.now()).lastActivityAt(Instant.now()).build();
+
+        var bootstrap = bootstrap(Map.of("governed", cfg));
+        var drifts    = bootstrap.detectDrift("governed", cfg, existing);
+        assertThat(drifts).noneMatch(d -> "governanceLayers".equals(d.field()));
+    }
+
+    @Test
+    void noFalsePolicyOverridesDriftWhenGovernanceLayersMerged() {
+        var cfg = new StubChannelConfig(ChannelSemantic.APPEND, null, null, null, null, null,
+                                        null, null, null, null, null, null, null, null, null, null, null,
+                                        Map.of("max_open_queries", "5"), null, null, null,
+                                        java.util.List.of(io.casehub.qhorus.api.governance.GovernanceExtractionLayer.CORPUS_MATCH));
+        var existing = Channel.builder("governed").id(UUID.randomUUID()).semantic(ChannelSemantic.APPEND)
+                              .policyOverrides(Map.of("max_open_queries", "5", "governance-layers", "CORPUS_MATCH"))
+                              .tenancyId("default").createdAt(Instant.now()).lastActivityAt(Instant.now()).build();
+
+        var bootstrap = bootstrap(Map.of("governed", cfg));
+        var drifts    = bootstrap.detectDrift("governed", cfg, existing);
+        assertThat(drifts).noneMatch(d -> "policyOverrides".equals(d.field()));
+    }
+
+    @Test
     void participationPolicyIncludedInRequest() {
         var cfg = new StubChannelConfig(ChannelSemantic.APPEND, null, null, null, null, null,
                                         null, null, null, null, null, null, null, null, null, null, null,
-                                        null, null, null, io.casehub.qhorus.api.channel.ParticipationPolicyMode.ENFORCE);
+                                        null, null, null, io.casehub.qhorus.api.channel.ParticipationPolicyMode.ENFORCE, null);
         var bootstrap = bootstrap(Map.of("enforced", cfg));
         when(channelService.findOrCreate(any()))
                 .thenReturn(new FindOrCreateResult(stubChannel("enforced", ChannelSemantic.APPEND), true));
@@ -219,7 +301,7 @@ class ChannelConfigBootstrapTest {
     @Test
     void existingChannelWithNoDrift() {
         var cfg = new StubChannelConfig(ChannelSemantic.APPEND, "Reviews", null, null, null, null,
-                                        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                                        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         var existing = Channel.builder("reviews").id(UUID.randomUUID()).semantic(ChannelSemantic.APPEND)
                               .description("Reviews").tenancyId("default")
                               .createdAt(Instant.now()).lastActivityAt(Instant.now()).build();
@@ -236,7 +318,7 @@ class ChannelConfigBootstrapTest {
     @Test
     void existingChannelWithSemanticDrift() {
         var cfg = new StubChannelConfig(ChannelSemantic.COLLECT, null, null, null, null, null,
-                                        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                                        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         var existing = Channel.builder("reviews").id(UUID.randomUUID()).semantic(ChannelSemantic.APPEND)
                               .tenancyId("default").createdAt(Instant.now()).lastActivityAt(Instant.now()).build();
 
@@ -253,7 +335,7 @@ class ChannelConfigBootstrapTest {
         var cfg = new StubChannelConfig(ChannelSemantic.BROADCAST, "Updated desc",
                                         List.of("agent-x"), null, null, null,
                                         null, null, null, null, EnforcementMode.BLOCKING, null,
-                                        50, null, null, true, null, null, null, null, null);
+                                        50, null, null, true, null, null, null, null, null, null);
         var existing = Channel.builder("status").id(UUID.randomUUID()).semantic(ChannelSemantic.APPEND)
                               .description("Original desc").allowedWriters(List.of("agent-y"))
                               .tenancyId("default").createdAt(Instant.now()).lastActivityAt(Instant.now()).build();
@@ -288,7 +370,7 @@ class ChannelConfigBootstrapTest {
 
     private static ChannelConfig minimalConfig() {
         return new StubChannelConfig(ChannelSemantic.APPEND, null, null, null, null, null,
-                                     null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                                     null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static ChannelConfig fullConfig() {
@@ -308,18 +390,18 @@ class ChannelConfigBootstrapTest {
                 100, 10, 0.5, true, "ops",
                 null,
                 Map.of("team", "platform"),
-                null, null);
+                null, null, null);
     }
 
     private static ChannelConfig configWithSpace(String spaceName) {
         return new StubChannelConfig(ChannelSemantic.APPEND, null, null, null, null, null,
-                                     null, null, null, null, null, null, null, null, null, null, spaceName, null, null, null, null);
+                                     null, null, null, null, null, null, null, null, null, null, spaceName, null, null, null, null, null);
     }
 
     private static ChannelConfig configWithConnector() {
         return new StubChannelConfig(ChannelSemantic.APPEND, null, null, null, null, null,
                                      null, null, null, null, null, null, null, null, null, null, null, null, null,
-                                     new StubConnectorConfig("slack", "C0SUPPORT", "slack", "#support"), null);
+                                     new StubConnectorConfig("slack", "C0SUPPORT", "slack", "#support"), null, null);
     }
 
     private static Channel stubChannel(String name, ChannelSemantic semantic) {
@@ -352,7 +434,8 @@ class ChannelConfigBootstrapTest {
             Map<String, String> policyOverridesValue,
             Map<String, String> metadataValue,
             ChannelConfig.ConnectorConfig connectorValue,
-            io.casehub.qhorus.api.channel.ParticipationPolicyMode participationPolicyValue
+            io.casehub.qhorus.api.channel.ParticipationPolicyMode participationPolicyValue,
+            java.util.List<io.casehub.qhorus.api.governance.GovernanceExtractionLayer> governanceLayersValue
     ) implements ChannelConfig {
         @Override
         public Optional<String> description()                                                        {return Optional.ofNullable(descriptionValue);}
@@ -400,7 +483,7 @@ class ChannelConfigBootstrapTest {
         public Optional<Boolean> trackDelivery()                                                     {return Optional.ofNullable(trackDeliveryValue);}
 
         @Override
-        public Optional<java.util.List<io.casehub.qhorus.api.governance.GovernanceExtractionLayer>> governanceLayers() {return Optional.empty();}
+        public Optional<java.util.List<io.casehub.qhorus.api.governance.GovernanceExtractionLayer>> governanceLayers() {return Optional.ofNullable(governanceLayersValue);}
 
         @Override
         public Optional<String> space()                                                              {return Optional.ofNullable(spaceValue);}

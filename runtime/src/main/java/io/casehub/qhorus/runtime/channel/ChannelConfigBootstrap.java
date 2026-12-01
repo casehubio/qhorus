@@ -241,10 +241,16 @@ public class ChannelConfigBootstrap {
             }
         });
 
-        if (!cfg.policyOverrides().isEmpty()) {
-            var declared = cfg.policyOverrides();
-            if (!java.util.Objects.equals(declared, existing.policyOverrides())) {
-                drifts.add(new ChannelDrift(name, "policyOverrides", declared.toString(), String.valueOf(existing.policyOverrides())));
+        var mergedDeclaredOverrides = new HashMap<>(cfg.policyOverrides());
+        cfg.governanceLayers().ifPresent(layers -> {
+            if (!layers.isEmpty()) {
+                mergedDeclaredOverrides.put("governance-layers",
+                        GovernanceExtractionLayer.toCsv(EnumSet.copyOf(layers)));
+            }
+        });
+        if (!mergedDeclaredOverrides.isEmpty()) {
+            if (!java.util.Objects.equals(mergedDeclaredOverrides, existing.policyOverrides())) {
+                drifts.add(new ChannelDrift(name, "policyOverrides", mergedDeclaredOverrides.toString(), String.valueOf(existing.policyOverrides())));
             }
         }
 
