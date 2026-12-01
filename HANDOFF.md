@@ -2,32 +2,33 @@
 
 ## What happened
 
-Completed 4 issues in the governance act matching domain:
+Completed issue #550 — configurable governance act extraction policy per channel.
 
-- **#549** — Complete-match mode. `PatternDiscriminator` strips weak corpus patterns at startup. Fixed CDI ambiguity (`@Typed`), `NlpTemplateRegistry` constructor, playbook-bridge test config.
-- **#544** — NearMiss guidance in `DispatchAdvisory` evidence map via `PlaybookProtocolOutput`.
-- **#553** — `GovernanceActDetector` replaces `GovernanceActMatchingObserver`. Dispatch-time detection through advisory pathway. Gap detection for implicit governance acts without commitment records.
-- **Platform** — Spring parity exceptions for `template-registry-mf2` and `template-registry-nlp-svo`.
+Three changes landed on main:
+- **Enum expansion:** `GovernanceExtractionLayer` gains `CORPUS_MATCH` and `NLP_AUDIT` values. NLP_AUDIT is enum-only (behavior deferred — needs LLM verification SPI).
+- **CORPUS_MATCH tag-upgrade:** When enabled on a channel, `GovernanceActDetector` upgrades matched results to source `governance:corpus` with score 1.0 (same matching call, different confidence interpretation). Advisory contract unchanged.
+- **First-class YAML property:** `ChannelConfig.governanceLayers()` mapped by `ChannelConfigBootstrap` to `policyOverrides` with drift detection. Merges correctly with other `policyOverrides` in the same YAML block.
+
+Code review caught and fixed a false drift warning bug: when both `governanceLayers` and `policyOverrides` were declared in YAML, the drift comparison used the raw `policyOverrides` (without governance-layers key) against the persisted channel (which had the merged key). Fix: build the same merged map in `detectDrift` as in `toRequest`. Six new bootstrap unit tests cover the merge and drift paths.
 
 ## Decisions
 
-- NearMiss with advisories: separate advisory appended, not merged into each advisory's evidence (review fix).
-- Gap detection scoped to `governance:implicit` namespace only; full alignment deferred to #550.
-- Detection runs post-persist, pre-ledger-write; failures isolated with try-catch.
+- CORPUS_MATCH uses tag-upgrade pattern (not separate matching call) because the `UnifiedTemplateRegistry` matching is already deterministic — no LLM inference to shortcut. When NLP_DETECT gets LLM capabilities, the branch naturally splits.
+- `governanceLayers` maps to `policyOverrides` (no DB migration) with first-class YAML property for ergonomics. Follows the same pattern as `protocols`, `enforcementMode`, etc.
 
 ## Blockers
 
-- `.queue` → `.plan` rename on notes branch needed before `work end` can run. Skills synced but the data file on the orphan branch was not migrated.
+None.
 
 ## Next action
 
-Run `work end` to land the 3 done items (#556, #549+#544, #553) after the notes-branch data migration.
+Next queue item is #557 (corpus expansion tooling). Fresh session recommended — needs its own design cycle.
 
 ## References
 
 | Artifact | Path |
 |----------|------|
-| Blog | `docs/blog/2026-11-30-mdp04-complete-match-and-detection.md` |
-| Spec | `docs/specs/issue-553-nlp-detect-dispatch-pipeline/` |
-| Plan | `plans/2026-11-30-nlp-detect-dispatch-pipeline.md` |
-| Decisions | `specs/issue-553-nlp-detect-dispatch-pipeline/decisions.md` |
+| Design spec | `docs/specs/issue-550-configurable-governance-extraction-policy/2026-11-30-configurable-governance-extraction-policy-design.md` |
+| Decisions | `specs/issue-550-configurable-governance-extraction-policy/decisions.md` |
+| Plan | `plans/2026-11-30-corpus-match-and-yaml-config.md` |
+| Blog | `docs/blog/2026-11-30-mdp05-governance-extraction-policy.md` |
