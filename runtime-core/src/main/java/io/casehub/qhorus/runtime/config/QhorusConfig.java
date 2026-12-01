@@ -274,6 +274,9 @@ public interface QhorusConfig {
     interface Governance {
         Matching matching();
 
+        @WithName("corpus-expansion")
+        CorpusExpansion corpusExpansion();
+
         interface Matching {
             @WithDefault("true")
             boolean enabled();
@@ -281,6 +284,15 @@ public interface QhorusConfig {
             @WithName("log-unmatched")
             @WithDefault("true")
             boolean logUnmatched();
+        }
+
+        interface CorpusExpansion {
+            @WithDefault("true")
+            boolean enabled();
+
+            @WithName("quality-threshold")
+            @WithDefault("0.8")
+            double qualityThreshold();
         }
     }
 }

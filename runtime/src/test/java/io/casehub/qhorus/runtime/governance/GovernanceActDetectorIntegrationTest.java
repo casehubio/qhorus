@@ -16,7 +16,6 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @QuarkusTest
@@ -57,26 +56,27 @@ class GovernanceActDetectorIntegrationTest {
     }
 
     @Test
-    void dispatchedStatus_arbitraryContent_noTemplateMatch() {
+    void dispatchedStatus_arbitraryContent_producesUnmatchedSentinel() {
         String channelName = "test-gov-nomatch-" + UUID.randomUUID().toString().substring(0, 8);
 
         var channel = QuarkusTransaction.requiringNew().call(() ->
-                channelService.create(ChannelCreateRequest.builder(channelName).build()));
+                                                                     channelService.create(ChannelCreateRequest.builder(channelName).build()));
 
         var result = QuarkusTransaction.requiringNew().call(() ->
-                messageService.dispatch(MessageDispatch.builder()
-                        .channelId(channel.id())
-                        .sender("agent-tester")
-                        .type(MessageType.STATUS)
-                        .content("processing step 3 of 5")
-                        .actorType(ActorType.AGENT)
-                        .build()));
+                                                                    messageService.dispatch(MessageDispatch.builder()
+                                                                                                           .channelId(channel.id())
+                                                                                                           .sender("agent-tester")
+                                                                                                           .type(MessageType.STATUS)
+                                                                                                           .content("processing step 3 of 5")
+                                                                                                           .actorType(ActorType.AGENT)
+                                                                                                           .build()));
 
         QuarkusTransaction.requiringNew().run(() -> {
             var entry = ledgerRepo.findByMessageId(result.messageId());
             assertTrue(entry.isPresent(), "Ledger entry must exist");
             var e = entry.get();
-            assertNull(e.templateNamespace);
+            assertEquals("governance:unmatched", e.templateNamespace);
+            assertEquals("unmatched", e.templateName);
         });
     }
 

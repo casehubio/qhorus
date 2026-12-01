@@ -1,9 +1,16 @@
 package io.casehub.qhorus.runtime.governance;
 
+import io.casehub.qhorus.api.governance.CorpusCandidate;
+import io.casehub.qhorus.api.governance.GovernanceActCatalogue;
+import io.casehub.qhorus.api.governance.GovernanceActTemplate;
+import io.casehub.qhorus.api.store.CorpusCandidateStore;
 import io.casehub.qhorus.runtime.config.QhorusConfig;
 import io.casehub.template.registry.CorpusLoader;
 import io.casehub.template.registry.InMemoryTemplateRegistry;
+import io.casehub.template.registry.TemplateDefinition;
 import io.casehub.template.registry.TemplateNamespace;
+import io.casehub.template.registry.TemplateSchema;
+import io.casehub.yaml.core.resolver.VariableConstraint;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
@@ -11,7 +18,11 @@ import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @ApplicationScoped
 public class GovernanceCorpusBootstrap {
@@ -27,17 +38,25 @@ public class GovernanceCorpusBootstrap {
 
     private final InMemoryTemplateRegistry registry;
     private final QhorusConfig config;
+    private final CorpusCandidateStore candidateStore;
+    private final GovernanceActCatalogue catalogue;
 
     @Inject
     public GovernanceCorpusBootstrap(InMemoryTemplateRegistry registry,
-                                     QhorusConfig config) {
+                                     QhorusConfig config,
+                                     CorpusCandidateStore candidateStore,
+                                     GovernanceActCatalogue catalogue) {
         this.registry = registry;
         this.config = config;
+        this.candidateStore = candidateStore;
+        this.catalogue = catalogue;
     }
 
     GovernanceCorpusBootstrap() {
         this.registry = null;
         this.config = null;
+        this.candidateStore = null;
+        this.catalogue = null;
     }
 
     void onStartup(@Observes StartupEvent event) {
@@ -46,6 +65,7 @@ public class GovernanceCorpusBootstrap {
             return;
         }
         loadCorpus(registry);
+        loadApprovedCandidates(registry, candidateStore, catalogue);
     }
 
     static void loadCorpus(InMemoryTemplateRegistry registry) {
@@ -81,4 +101,58 @@ public class GovernanceCorpusBootstrap {
         }
         LOG.infof("Governance corpus bootstrap: %d namespaces loaded", loaded);
     }
+
+    static void loadApprovedCandidates(InMemoryTemplateRegistry registry,
+                                       CorpusCandidateStore candidateStore,
+                                       GovernanceActCatalogue catalogue) {
+        List<CorpusCandidate> approved = candidateStore.findApproved();
+        if (approved.isEmpty()) {return;}
+
+        Map<String, List<CorpusCandidate>> byNamespace = approved.stream()
+                                                                 .collect(Collectors.groupingBy(CorpusCandidate::namespace));
+
+        int loaded = 0;
+        for (var entry : byNamespace.entrySet()) {
+            String                ns         = entry.getKey();
+            List<CorpusCandidate> candidates = entry.getValue();
+
+            Map<String, TemplateDefinition> defs = new LinkedHashMap<>();
+            if (registry.namespaces().contains(ns)) {
+                for (TemplateSchema schema : registry.schemas(ns)) {
+                    List<String> patterns = new ArrayList<>(schema.patterns());
+                    for (CorpusCandidate c : candidates) {
+                        if (c.templateName().equals(schema.templateName()) && !patterns.contains(c.pattern())) {
+                            patterns.add(c.pattern());
+                            loaded++;
+                        }
+                    }
+                    defs.put(schema.templateName(), new TemplateDefinition(schema.templateName(), patterns,
+                                                                           schema.variables(), null));
+                }
+            }
+
+            for (CorpusCandidate c : candidates) {
+                if (!defs.containsKey(c.templateName())) {
+                    Map<String, VariableConstraint> vars = CorpusCandidateValidator.parseVariables(c.variables());
+                    defs.put(c.templateName(), new TemplateDefinition(c.templateName(),
+                                                                      List.of(c.pattern()), vars, null));
+                    loaded++;
+                }
+                String qualifiedName = c.namespace() + ":" + c.templateName();
+                if (catalogue.findByQualifiedName(qualifiedName).isEmpty()) {
+                    catalogue.register(new GovernanceActTemplate(c.namespace(),
+                                                                 c.templateName(), List.of(), c.applicableTypes()));
+                }
+            }
+
+            if (!defs.isEmpty()) {
+                registry.replaceOrRegister(new TemplateNamespace(ns, defs, "en"));
+            }
+        }
+        if (loaded > 0) {
+            LOG.infof("Governance corpus: %d DB-approved patterns loaded across %d namespace(s)",
+                      loaded, byNamespace.size());
+        }
+    }
+
 }
