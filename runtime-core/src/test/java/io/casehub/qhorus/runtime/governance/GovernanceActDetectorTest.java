@@ -82,13 +82,19 @@ class GovernanceActDetectorTest {
     }
 
     @Test
-    void unmatched_returnsEmpty() {
+    void unmatched_producesSentinelAdvisory() {
         var detector = detectorWithCorpus();
 
         var advisories = detector.detect("The weather is nice today",
-                MessageType.COMMAND, "agent-a", UUID.randomUUID());
+                                         MessageType.COMMAND, "agent-a", UUID.randomUUID());
 
-        assertThat(advisories).isEmpty();
+        assertThat(advisories).hasSize(1);
+        var advisory = advisories.get(0);
+        assertThat(advisory.source()).isEqualTo("governance:detect");
+        assertThat(advisory.severity()).isEqualTo(Severity.ADVISORY);
+        assertThat(advisory.evidence()).containsEntry("template_namespace", "governance:unmatched");
+        assertThat(advisory.evidence()).containsEntry("template_name", "unmatched");
+        assertThat(advisory.evidence()).containsEntry("template_score", 0.0);
     }
 
     @Test
@@ -270,8 +276,9 @@ class GovernanceActDetectorTest {
                 MessageType.STATUS, "agent-tester", UUID.randomUUID(),
                 structured, enabledLayers);
 
-        assertThat(advisories).hasSize(1);
+        assertThat(advisories).hasSize(2);
         assertThat(advisories.get(0).source()).isEqualTo("governance:structured");
+        assertThat(advisories.get(1).evidence()).containsEntry("template_namespace", "governance:unmatched");
     }
 
     @Test

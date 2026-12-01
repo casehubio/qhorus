@@ -458,6 +458,32 @@ public class MessageLedgerEntryRepository implements MessageLedgerReader {
         return query.getResultList();
     }
 
+    public List<MessageLedgerEntry> findUnmatchedMessages(UUID channelId, Long afterEntryId,
+                                                          int limit, String tenancyId) {
+        StringBuilder jpql = new StringBuilder(
+                "SELECT e FROM MessageLedgerEntry e WHERE e.templateNamespace = 'governance:unmatched'"
+                + " AND e.tenancyId = ?1");
+        List<Object> params = new java.util.ArrayList<>();
+        params.add(tenancyId(tenancyId));
+
+        if (channelId != null) {
+            jpql.append(" AND e.channelId = ?").append(params.size() + 1);
+            params.add(channelId);
+        }
+        if (afterEntryId != null) {
+            jpql.append(" AND e.id > ?").append(params.size() + 1);
+            params.add(afterEntryId);
+        }
+        jpql.append(" ORDER BY e.id DESC");
+
+        TypedQuery<MessageLedgerEntry> query = em.createQuery(jpql.toString(), MessageLedgerEntry.class);
+        for (int i = 0; i < params.size(); i++) {
+            query.setParameter(i + 1, params.get(i));
+        }
+        query.setMaxResults(limit);
+        return query.getResultList();
+    }
+
 
     /**
      * Returns the earliest entry in a correlation thread in {@code tenancyId} with a non-null

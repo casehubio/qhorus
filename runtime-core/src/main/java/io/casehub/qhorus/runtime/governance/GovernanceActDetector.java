@@ -21,6 +21,7 @@ public class GovernanceActDetector {
     private static final String STRUCTURED_SOURCE = "governance:structured";
     private static final String MISMATCH_SOURCE   = "governance:mismatch";
     private static final String CORPUS_SOURCE     = "governance:corpus";
+    private static final String UNMATCHED_NAMESPACE = "governance:unmatched";
 
 
     private static final String IMPLICIT_NAMESPACE = "governance:implicit";
@@ -71,7 +72,7 @@ public class GovernanceActDetector {
                     }
                 }
                 case GovernanceActMatch.NearMiss n -> advisories.add(nearMissAdvisory(n));
-                case GovernanceActMatch.Unmatched u -> {}
+                case GovernanceActMatch.Unmatched u -> advisories.add(unmatchedAdvisory(content));
             }
         }
 
@@ -158,6 +159,16 @@ public class GovernanceActDetector {
                        "suggestedFormat", n.suggestedFormat()),
                 SuggestedAction.LOG);
     }
+
+    private DispatchAdvisory unmatchedAdvisory(String content) {
+        return new DispatchAdvisory(SOURCE, Severity.ADVISORY,
+                                    "No governance act template matched",
+                                    Map.of("template_namespace", UNMATCHED_NAMESPACE,
+                                           "template_name", "unmatched",
+                                           "template_score", 0.0),
+                                    SuggestedAction.LOG);
+    }
+
 
     private void checkGap(GovernanceActMatch.Matched m, String sender,
                            UUID channelId, List<DispatchAdvisory> advisories) {
