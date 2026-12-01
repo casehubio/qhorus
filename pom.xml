@@ -54,6 +54,7 @@
     <module>mesh</module>
     <module>cluster</module>
     <module>cache</module>
+    <module>corpus-llm</module>
     <module>examples</module>
   </modules>
 
