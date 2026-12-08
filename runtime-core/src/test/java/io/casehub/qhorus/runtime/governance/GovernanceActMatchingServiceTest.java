@@ -1,10 +1,14 @@
 package io.casehub.qhorus.runtime.governance;
 
+import io.casehub.platform.api.nlp.CaseFoldingTextNormaliser;
+import io.casehub.platform.api.nlp.NormalisationChain;
+import io.casehub.platform.api.nlp.TextNormaliser;
 import io.casehub.qhorus.api.governance.BuiltInGovernanceActs;
 import io.casehub.qhorus.api.governance.GovernanceActMatch;
 import io.casehub.qhorus.api.message.MessageType;
 import io.casehub.template.registry.CorpusLoader;
 import io.casehub.template.registry.InMemoryTemplateRegistry;
+import io.casehub.template.registry.TemplateNamespace;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +24,9 @@ class GovernanceActMatchingServiceTest {
 
     private GovernanceActMatchingService service;
 
+    private static final TextNormaliser NORMALISER =
+            new NormalisationChain(new WhitespaceTextNormaliser(), new CaseFoldingTextNormaliser());
+
     @BeforeEach
     void setUp() {
         var registry = new InMemoryTemplateRegistry();
@@ -28,11 +35,12 @@ class GovernanceActMatchingServiceTest {
             InputStream is = getClass().getClassLoader()
                     .getResourceAsStream("corpus/governance/" + ns + ".corpus.yaml");
             assertNotNull(is, "Corpus file missing: " + ns);
-            registry.register(CorpusLoader.loadNamespace(is));
+            TemplateNamespace loaded = CorpusLoader.loadNamespace(is);
+            registry.register(GovernanceActMatchingService.normalisePatterns(loaded, NORMALISER));
         }
 
         var catalogue = new DefaultGovernanceActCatalogue(BuiltInGovernanceActs.ALL);
-        service = new GovernanceActMatchingService(registry, catalogue);
+        service = new GovernanceActMatchingService(registry, catalogue, NORMALISER);
     }
 
     @Test
@@ -46,6 +54,37 @@ class GovernanceActMatchingServiceTest {
         assertEquals("bug-fix-123", matched.fields().get("task"));
         assertEquals("agent-alpha", matched.fields().get("assignee"));
     }
+
+    @Test
+    void matchesAssignment_caseInsensitive() {
+        GovernanceActMatch result = service.match(
+                "ASSIGNING Bug-Fix-123 TO Agent-Alpha", MessageType.COMMAND);
+        assertInstanceOf(GovernanceActMatch.Matched.class, result);
+        var matched = (GovernanceActMatch.Matched) result;
+        assertEquals("governance:task", matched.namespace());
+        assertEquals("assignment", matched.templateName());
+    }
+
+    @Test
+    void matchesAssignment_whitespaceVariations() {
+        GovernanceActMatch result = service.match(
+                "  assigning   bug-fix-123  to   agent-alpha  ", MessageType.COMMAND);
+        assertInstanceOf(GovernanceActMatch.Matched.class, result);
+        var matched = (GovernanceActMatch.Matched) result;
+        assertEquals("governance:task", matched.namespace());
+        assertEquals("assignment", matched.templateName());
+    }
+
+    @Test
+    void matchesAssignment_mixedCaseAndWhitespace() {
+        GovernanceActMatch result = service.match(
+                "  Assigning  bug-fix-123  TO  agent-alpha  ", MessageType.COMMAND);
+        assertInstanceOf(GovernanceActMatch.Matched.class, result);
+        var matched = (GovernanceActMatch.Matched) result;
+        assertEquals("governance:task", matched.namespace());
+        assertEquals("assignment", matched.templateName());
+    }
+
 
     @Test
     void matchesCompletionReport_done() {

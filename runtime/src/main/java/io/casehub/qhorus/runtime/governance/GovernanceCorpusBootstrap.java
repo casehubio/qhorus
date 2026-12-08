@@ -1,5 +1,8 @@
 package io.casehub.qhorus.runtime.governance;
 
+import io.casehub.platform.api.nlp.CaseFoldingTextNormaliser;
+import io.casehub.platform.api.nlp.NormalisationChain;
+import io.casehub.platform.api.nlp.TextNormaliser;
 import io.casehub.qhorus.api.governance.CorpusCandidate;
 import io.casehub.qhorus.api.governance.GovernanceActCatalogue;
 import io.casehub.qhorus.api.governance.GovernanceActTemplate;
@@ -59,16 +62,23 @@ public class GovernanceCorpusBootstrap {
         this.catalogue = null;
     }
 
+    static final TextNormaliser CORPUS_NORMALISER =
+            new NormalisationChain(new WhitespaceTextNormaliser(), new CaseFoldingTextNormaliser());
+
     void onStartup(@Observes StartupEvent event) {
         if (!config.governance().matching().enabled()) {
             LOG.info("Governance act matching disabled");
             return;
         }
-        loadCorpus(registry);
-        loadApprovedCandidates(registry, candidateStore, catalogue);
+        loadCorpus(registry, CORPUS_NORMALISER);
+        loadApprovedCandidates(registry, candidateStore, catalogue, CORPUS_NORMALISER);
     }
 
     static void loadCorpus(InMemoryTemplateRegistry registry) {
+        loadCorpus(registry, null);
+    }
+
+    static void loadCorpus(InMemoryTemplateRegistry registry, TextNormaliser normaliser) {
         int loaded = 0;
         for (String path : CORPUS_FILES) {
             try {
@@ -91,6 +101,9 @@ public class GovernanceCorpusBootstrap {
                             continue;
                         }
                     }
+                    if (normaliser != null) {
+                        ns = GovernanceActMatchingService.normalisePatterns(ns, normaliser);
+                    }
                     registry.register(ns);
                     loaded++;
                 }
@@ -104,7 +117,8 @@ public class GovernanceCorpusBootstrap {
 
     static void loadApprovedCandidates(InMemoryTemplateRegistry registry,
                                        CorpusCandidateStore candidateStore,
-                                       GovernanceActCatalogue catalogue) {
+                                       GovernanceActCatalogue catalogue,
+                                       TextNormaliser normaliser) {
         List<CorpusCandidate> approved = candidateStore.findApproved();
         if (approved.isEmpty()) {return;}
 
@@ -121,8 +135,9 @@ public class GovernanceCorpusBootstrap {
                 for (TemplateSchema schema : registry.schemas(ns)) {
                     List<String> patterns = new ArrayList<>(schema.patterns());
                     for (CorpusCandidate c : candidates) {
-                        if (c.templateName().equals(schema.templateName()) && !patterns.contains(c.pattern())) {
-                            patterns.add(c.pattern());
+                        String p = normaliser != null ? normaliser.normalise(c.pattern()).canonical() : c.pattern();
+                        if (c.templateName().equals(schema.templateName()) && !patterns.contains(p)) {
+                            patterns.add(p);
                             loaded++;
                         }
                     }
@@ -134,8 +149,9 @@ public class GovernanceCorpusBootstrap {
             for (CorpusCandidate c : candidates) {
                 if (!defs.containsKey(c.templateName())) {
                     Map<String, VariableConstraint> vars = CorpusCandidateValidator.parseVariables(c.variables());
+                    String p = normaliser != null ? normaliser.normalise(c.pattern()).canonical() : c.pattern();
                     defs.put(c.templateName(), new TemplateDefinition(c.templateName(),
-                                                                      List.of(c.pattern()), vars, null));
+                                                                      List.of(p), vars, null));
                     loaded++;
                 }
                 String qualifiedName = c.namespace() + ":" + c.templateName();

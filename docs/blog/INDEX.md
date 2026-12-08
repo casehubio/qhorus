@@ -11,3 +11,4 @@
 | [2026-11-30-mdp05-governance-extraction-policy.md](2026-11-30-mdp05-governance-extraction-policy.md) | 2026-11-30 | Governance extraction becomes a channel choice — CORPUS_MATCH tag-upgrade, NLP_AUDIT deferred enum, first-class YAML property |
 | [2026-12-01-mdp06-closing-the-governance-feedback-loop.md](2026-12-01-mdp06-closing-the-governance-feedback-loop.md) | 2026-12-01 | Design for corpus expansion tooling — sentinel marker discovery, DB-persisted candidates with hot-load approval, differentiated gates, deactivation cascades |
 | [2026-12-01-MP01-playbook-step-shapes.md](2026-12-01-MP01-playbook-step-shapes.md) | 2026-12-01 | Annotating 151 MCP tools with @GeneratePlugin to produce domain DSL step shapes for playbooks |
+| [2026-12-08-mdp01-the-match-that-forgot-its-case.md](2026-12-08-mdp01-the-match-that-forgot-its-case.md) | 2026-12-08 | Governance corpus matching now normalises input and patterns — case and whitespace no longer cause missed matches |
