@@ -1,5 +1,8 @@
 package io.casehub.qhorus.runtime.governance;
 
+import io.casehub.platform.api.nlp.CaseFoldingTextNormaliser;
+import io.casehub.platform.api.nlp.NormalisationChain;
+import io.casehub.platform.api.nlp.TextNormaliser;
 import io.casehub.qhorus.api.governance.CandidateStatus;
 import io.casehub.qhorus.api.governance.CandidateType;
 import io.casehub.qhorus.api.governance.CorpusCandidate;
@@ -52,7 +55,8 @@ class CorpusExpansionServiceTest {
             return java.util.Optional.ofNullable(storeData.get(id));
         });
         matchingService = mock(GovernanceActMatchingService.class);
-        service         = new CorpusExpansionService(matchReader, candidateStore, matchingService);
+        TextNormaliser normaliser = new NormalisationChain(new WhitespaceTextNormaliser(), new CaseFoldingTextNormaliser());
+        service         = new CorpusExpansionService(matchReader, candidateStore, matchingService, normaliser);
     }
 
     @Test

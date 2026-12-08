@@ -1,5 +1,6 @@
 package io.casehub.qhorus.runtime.governance;
 
+import io.casehub.platform.api.nlp.TextNormaliser;
 import io.casehub.qhorus.api.governance.CandidateStatus;
 import io.casehub.qhorus.api.governance.CandidateType;
 import io.casehub.qhorus.api.governance.CorpusCandidate;
@@ -23,13 +24,16 @@ public class CorpusExpansionService {
     private final GovernanceMatchReader matchReader;
     private final CorpusCandidateStore candidateStore;
     private final GovernanceActMatchingService matchingService;
+    private final TextNormaliser normaliser;
 
     public CorpusExpansionService(GovernanceMatchReader matchReader,
                                   CorpusCandidateStore candidateStore,
-                                  GovernanceActMatchingService matchingService) {
+                                  GovernanceActMatchingService matchingService,
+                                  TextNormaliser normaliser) {
         this.matchReader = matchReader;
         this.candidateStore = candidateStore;
         this.matchingService = matchingService;
+        this.normaliser = normaliser;
     }
 
     public List<UnmatchedMessage> listUnmatched(UUID channelId, Long afterEntryId,
@@ -39,7 +43,7 @@ public class CorpusExpansionService {
         Map<String, Integer> counts = new LinkedHashMap<>();
 
         for (UnmatchedMessage msg : raw) {
-            String normalised = normalise(msg.content());
+            String normalised = normaliser.normalise(msg.content()).canonical();
             counts.merge(normalised, 1, Integer::sum);
             deduped.putIfAbsent(normalised, msg);
         }
@@ -80,10 +84,6 @@ public class CorpusExpansionService {
         return candidateStore.put(new CorpusCandidate(null, namespace, templateName, pattern,
                 candidateType, CandidateStatus.STAGED, variables, applicableTypes,
                 sourceMessageId, createdBy, null, null, tenancyId, null, null));
-    }
-
-    private static String normalise(String content) {
-        return content.toLowerCase().replaceAll("\\s+", " ").trim();
     }
 
     private static String deriveTemplateName(String content) {
