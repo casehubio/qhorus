@@ -65,7 +65,7 @@ public class CorpusExpansionService {
         GovernanceActMatch result = matchingService.match(content, messageType);
         return switch (result) {
             case GovernanceActMatch.Matched m ->
-                    TemplateSuggestion.matched(m.namespace(), m.templateName(), m.score());
+                    TemplateSuggestion.matched(m.namespace(), m.templateName(), m.confidence().score());
             case GovernanceActMatch.NearMiss n ->
                     TemplateSuggestion.nearMiss(n.namespace(), n.suggestedTemplate(), n.suggestedFormat());
             case GovernanceActMatch.Unmatched u -> {

@@ -158,7 +158,7 @@ public class GovernanceService implements GovernanceApi {
         MessageType        type   = messageType.map(mt -> MessageType.valueOf(mt.toUpperCase())).orElse(null);
         GovernanceActMatch result = matchingService.match(content, type);
         return switch (result) {
-            case GovernanceActMatch.Matched m -> GovernanceMatchResult.matched(m.namespace(), m.templateName(), m.fields(), m.score());
+            case GovernanceActMatch.Matched m -> GovernanceMatchResult.matched(m.namespace(), m.templateName(), m.fields(), m.confidence().score(), m.confidence().band().name());
             case GovernanceActMatch.NearMiss n -> GovernanceMatchResult.nearMiss(n.namespace(), n.suggestedTemplate(), n.suggestedFormat());
             case GovernanceActMatch.Unmatched u -> GovernanceMatchResult.unmatched();
         };

@@ -8,19 +8,21 @@ public record GovernanceMatchResult(
         String templateName,
         Map<String, String> fields,
         Double score,
+        String confidenceBand,
         String suggestedFormat) {
 
     public static GovernanceMatchResult matched(String namespace, String templateName,
-                                                 Map<String, String> fields, double score) {
-        return new GovernanceMatchResult("matched", namespace, templateName, fields, score, null);
+                                                 Map<String, String> fields, double score,
+                                                 String confidenceBand) {
+        return new GovernanceMatchResult("matched", namespace, templateName, fields, score, confidenceBand, null);
     }
 
     public static GovernanceMatchResult nearMiss(String namespace, String suggestedTemplate,
                                                   String suggestedFormat) {
-        return new GovernanceMatchResult("near_miss", namespace, suggestedTemplate, null, null, suggestedFormat);
+        return new GovernanceMatchResult("near_miss", namespace, suggestedTemplate, null, null, null, suggestedFormat);
     }
 
     public static GovernanceMatchResult unmatched() {
-        return new GovernanceMatchResult("unmatched", null, null, null, null, null);
+        return new GovernanceMatchResult("unmatched", null, null, null, null, null, null);
     }
 }

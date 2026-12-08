@@ -231,7 +231,7 @@ class GovernanceServiceTest {
     @Test
     void matchGovernanceActReturnsMatched() {
         var matched = new GovernanceActMatch.Matched("governance:task", "assignment",
-                                                     Map.of("assignee", "agent-1"), 0.95);
+                                                     Map.of("assignee", "agent-1"), io.casehub.platform.api.nlp.ConfidenceScore.of(0.95));
         when(matchingService.match("I assign this to agent-1", MessageType.COMMAND)).thenReturn(matched);
 
         var result = service.matchGovernanceAct("I assign this to agent-1", Optional.of("COMMAND"));

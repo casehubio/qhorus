@@ -2,6 +2,7 @@ package io.casehub.qhorus.runtime.governance;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.casehub.platform.api.nlp.ConfidenceScore;
 import io.casehub.qhorus.api.governance.GovernanceActMatch;
 import io.casehub.qhorus.api.message.MessageType;
 import io.casehub.qhorus.api.spi.DispatchAdvisory;
@@ -108,7 +109,8 @@ public class GovernanceActDetector {
         } catch (JsonProcessingException e) {
             evidence.put("template_fields", m.fields().toString());
         }
-        evidence.put("template_score", 1.0);
+        evidence.put("template_score", m.confidence().score());
+        evidence.put("confidence_band", m.confidence().band().name());
         return new DispatchAdvisory(CORPUS_SOURCE, Severity.ADVISORY,
                                     "Corpus-matched governance act: " + m.namespace() + ":" + m.templateName(),
                                     evidence, SuggestedAction.LOG);
@@ -130,7 +132,7 @@ public class GovernanceActDetector {
                                                 + "' but NLP detected '" + nlpQualified + "'",
                                                 Map.of("structured_template", structuredQualified,
                                                        "nlp_template", nlpQualified,
-                                                       "nlp_score", nlpMatch.score()),
+                                                       "nlp_score", nlpMatch.confidence().score()),
                                                 SuggestedAction.INVESTIGATE));
         }
     }
@@ -145,10 +147,22 @@ public class GovernanceActDetector {
         } catch (JsonProcessingException e) {
             evidence.put("template_fields", m.fields().toString());
         }
-        evidence.put("template_score", m.score());
-        return new DispatchAdvisory(SOURCE, Severity.ADVISORY,
+        evidence.put("template_score", m.confidence().score());
+        evidence.put("confidence_band", m.confidence().band().name());
+        Severity severity = severityForBand(m.confidence());
+        SuggestedAction action = m.confidence().band() == ConfidenceScore.ConfidenceBand.ESCALATE
+                ? SuggestedAction.INVESTIGATE : SuggestedAction.LOG;
+        return new DispatchAdvisory(SOURCE, severity,
                 "Governance act detected: " + m.namespace() + ":" + m.templateName(),
-                evidence, SuggestedAction.LOG);
+                evidence, action);
+    }
+
+    private static Severity severityForBand(ConfidenceScore confidence) {
+        return switch (confidence.band()) {
+            case AUTO_EXECUTE -> Severity.ADVISORY;
+            case CONFIRM -> Severity.WARNING;
+            case ESCALATE -> Severity.WARNING;
+        };
     }
 
     private DispatchAdvisory nearMissAdvisory(GovernanceActMatch.NearMiss n) {

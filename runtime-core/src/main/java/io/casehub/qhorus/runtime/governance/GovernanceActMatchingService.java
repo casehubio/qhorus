@@ -1,5 +1,6 @@
 package io.casehub.qhorus.runtime.governance;
 
+import io.casehub.platform.api.nlp.ConfidenceScore;
 import io.casehub.platform.api.nlp.TextNormaliser;
 import io.casehub.qhorus.api.governance.GovernanceActCatalogue;
 import io.casehub.qhorus.api.governance.GovernanceActMatch;
@@ -62,7 +63,7 @@ public class GovernanceActMatchingService {
                 if (appliesToType(matched.namespace(), matched.templateName(), messageType)) {
                     return new GovernanceActMatch.Matched(
                             matched.namespace(), matched.templateName(),
-                            matched.fields(), matched.score());
+                            matched.fields(), ConfidenceScore.of(matched.score()));
                 }
             }
             if (result instanceof TemplateMatch.NearMiss nearMiss

@@ -1,6 +1,7 @@
 package io.casehub.qhorus.runtime.governance;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.casehub.platform.api.nlp.ConfidenceScore;
 import io.casehub.qhorus.api.governance.BuiltInGovernanceActs;
 import io.casehub.qhorus.api.governance.GovernanceActMatch;
 import io.casehub.qhorus.api.governance.GovernanceExtractionLayer;
@@ -122,7 +123,7 @@ class GovernanceActDetectorTest {
         var matchingService = mock(GovernanceActMatchingService.class);
         when(matchingService.match(anyString(), any())).thenReturn(
                 new GovernanceActMatch.Matched("governance:implicit", "implicit_commitment",
-                        Map.of("action", "handle the deployment"), 1.0));
+                        Map.of("action", "handle the deployment"), ConfidenceScore.of(1.0)));
         var commitmentReader = mock(io.casehub.qhorus.api.store.CommitmentReader.class);
         when(commitmentReader.findOpenByObligor(anyString(), any(UUID.class)))
                 .thenReturn(List.of());
@@ -143,7 +144,7 @@ class GovernanceActDetectorTest {
         var matchingService = mock(GovernanceActMatchingService.class);
         when(matchingService.match(anyString(), any())).thenReturn(
                 new GovernanceActMatch.Matched("governance:implicit", "implicit_commitment",
-                        Map.of("action", "handle the deployment"), 1.0));
+                        Map.of("action", "handle the deployment"), ConfidenceScore.of(1.0)));
         var commitmentReader = mock(io.casehub.qhorus.api.store.CommitmentReader.class);
         when(commitmentReader.findOpenByObligor("agent-alpha", channelId))
                 .thenReturn(List.of(Commitment.builder()
@@ -165,7 +166,7 @@ class GovernanceActDetectorTest {
         var matchingService = mock(GovernanceActMatchingService.class);
         when(matchingService.match(anyString(), any())).thenReturn(
                 new GovernanceActMatch.Matched("governance:task", "assignment",
-                        Map.of("task", "bug-fix", "assignee", "alpha"), 1.0));
+                        Map.of("task", "bug-fix", "assignee", "alpha"), ConfidenceScore.of(1.0)));
         var commitmentReader = mock(io.casehub.qhorus.api.store.CommitmentReader.class);
         var detector = new GovernanceActDetector(matchingService, commitmentReader, objectMapper);
 

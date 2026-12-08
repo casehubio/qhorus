@@ -1,6 +1,7 @@
 package io.casehub.qhorus.runtime.governance;
 
 import io.casehub.platform.api.nlp.CaseFoldingTextNormaliser;
+import io.casehub.platform.api.nlp.ConfidenceScore;
 import io.casehub.platform.api.nlp.NormalisationChain;
 import io.casehub.platform.api.nlp.TextNormaliser;
 import io.casehub.qhorus.api.governance.CandidateStatus;
@@ -94,7 +95,7 @@ class CorpusExpansionServiceTest {
     void suggestTemplate_returnsMatched_whenContentMatchesExistingTemplate() {
         when(matchingService.match(anyString(), any(MessageType.class)))
                 .thenReturn(new GovernanceActMatch.Matched("governance:task", "assignment",
-                                                           Map.of("task", "bug-fix"), 1.0));
+                                                           Map.of("task", "bug-fix"), ConfidenceScore.of(1.0)));
 
         var result = service.suggestTemplate("assigning bug-fix to agent-alpha", MessageType.COMMAND);
 

@@ -1,20 +1,20 @@
 package io.casehub.qhorus.api.governance;
 
+import io.casehub.platform.api.nlp.ConfidenceScore;
+
 import java.util.Map;
 import java.util.Objects;
 
 public sealed interface GovernanceActMatch {
 
     record Matched(String namespace, String templateName,
-                   Map<String, String> fields, double score)
+                   Map<String, String> fields, ConfidenceScore confidence)
             implements GovernanceActMatch {
         public Matched {
             Objects.requireNonNull(namespace);
             Objects.requireNonNull(templateName);
+            Objects.requireNonNull(confidence);
             fields = fields != null ? Map.copyOf(fields) : Map.of();
-            if (score <= 0.0 || score > 1.0) {
-                throw new IllegalArgumentException("Score must be in (0, 1.0]: " + score);
-            }
         }
     }
 
