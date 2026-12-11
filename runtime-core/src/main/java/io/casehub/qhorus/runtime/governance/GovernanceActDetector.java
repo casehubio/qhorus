@@ -30,13 +30,22 @@ public class GovernanceActDetector {
     private final GovernanceActMatchingService matchingService;
     private final CommitmentReader commitmentReader;
     private final ObjectMapper objectMapper;
+    private final IntentNormaliserExtractionLayer intentLayer;
 
     public GovernanceActDetector(GovernanceActMatchingService matchingService,
                                   CommitmentReader commitmentReader,
                                   ObjectMapper objectMapper) {
+        this(matchingService, commitmentReader, objectMapper, null);
+    }
+
+    public GovernanceActDetector(GovernanceActMatchingService matchingService,
+                                  CommitmentReader commitmentReader,
+                                  ObjectMapper objectMapper,
+                                  IntentNormaliserExtractionLayer intentLayer) {
         this.matchingService = matchingService;
         this.commitmentReader = commitmentReader;
         this.objectMapper = objectMapper;
+        this.intentLayer = intentLayer;
     }
 
     public List<DispatchAdvisory> detect(String content, MessageType type,
@@ -75,6 +84,10 @@ public class GovernanceActDetector {
                 case GovernanceActMatch.NearMiss n -> advisories.add(nearMissAdvisory(n));
                 case GovernanceActMatch.Unmatched u -> advisories.add(unmatchedAdvisory(content));
             }
+        }
+
+        if (intentLayer != null && content != null && !content.isBlank()) {
+            advisories.addAll(intentLayer.extract(content, type, sender, channelId));
         }
 
         return advisories;
