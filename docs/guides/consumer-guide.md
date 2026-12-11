@@ -9,9 +9,9 @@
 
 ## Purpose
 
-Qhorus gives every agent interaction the formal status of an accountable act -- grounded in speech act theory, deontic logic, defeasible reasoning, and social commitment semantics. The LLM reasons; Qhorus enforces, records, and derives.
+Qhorus (45 modules) gives every agent interaction the formal status of an accountable act -- grounded in speech act theory, deontic logic, defeasible reasoning, and social commitment semantics. The LLM reasons; Qhorus enforces, records, and derives. 11 speech-act types (QUERY, COMMAND, RESPONSE, STATUS, DECLINE, HANDOFF, DONE, FAILURE, PROPOSE, JUDGMENT, EVENT), 6 channel semantics, multi-node clustering, governance act detection, playbook protocol enforcement, A2A protocol bridge with push notifications, EU AI Act compliance reporting, and dual-framework support (Quarkus + Spring Boot).
 
-Any Quarkus app adds `io.casehub:casehub-qhorus` as a dependency and its agents immediately get typed channels, typed messages, shared data, an instance registry, normative audit ledger, channel summaries, topics, reactions, presence, membership, watchdog alerting, a REST API for channel CRUD, and a channel gateway with backend-agnostic fan-out.
+Any Quarkus app adds `io.casehub:casehub-qhorus` as a dependency and its agents immediately get typed channels, typed messages, shared data, an instance registry, normative audit ledger, channel summaries, topics, reactions, presence, membership, watchdog alerting (11 condition types), enforcement modes (advisory/blocking/quarantine), a REST API for channel CRUD, and a channel gateway with backend-agnostic fan-out.
 
 ---
 

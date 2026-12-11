@@ -24,6 +24,25 @@
 | `agent-card-signing` | `casehub-qhorus-agent-card-signing` | Optional -- `JwsAgentCardSigner` implements `AgentCardSigner` SPI; JWS Ed25519 signing via JCA native crypto; Nimbus JOSE+JWT for JWK/JWS data structures; `BindingVerificationObserver` (@ObservesAsync); `IdentityVerificationTrustDecorator` (@Decorator TrustScoreSource); activates by classpath. |
 | `notification-bridge` | `casehub-qhorus-notification-bridge` | Optional -- commitment lifecycle to platform subscription engine via `SubscribableEvent`; `QhorusObligationEvent` with Kind enum. |
 | `postgres-broadcaster` | `casehub-qhorus-postgres-broadcaster` | Optional -- `PostgresChannelActivityBroadcaster` for cross-node delivery via PostgreSQL LISTEN/NOTIFY; exponential backoff reconnection. |
+| `a2a-protocol` | `casehub-a2a-protocol` | Google A2A protocol Layer 0 types -- `JsonRpcRequest`, `A2ATask`, `A2AMessage`, `A2APart`, `AgentCard`. Pure Java. |
+| `a2a-outbound` | `casehub-qhorus-a2a-outbound` | Optional -- routes channel messages to external A2A agents via delivery pump; credential resolution; startup recovery. |
+| `a2a-push-notification` | `casehub-qhorus-a2a-push-notification` | Optional -- per-task push URL registration with exponential backoff health tracking; `PushNotificationBackend` (AT_LEAST_ONCE). |
+| `compliance-report` | `casehub-qhorus-compliance-report` | Optional -- EU AI Act compliance evidence export (8 report types), property verification, PDF/JSON/CSV/HTML formats, digital signing. |
+| `cluster` | `casehub-qhorus-cluster` | Optional -- multi-node clustering: hash ring, heartbeat, write routing via `WriteRoutingDecorator`, quorum enforcement, ownership transfer, proxy fallback. Requires `@IfBuildProperty` gate. |
+| `cache` | `casehub-qhorus-cache` | Optional -- in-memory message cache: shallow (LRU Caffeine) + full (background sync). `CachingMessageStore` `@Alternative`. |
+| `mesh` | `casehub-qhorus-mesh` | Standalone mesh relay node -- `@QuarkusMain`, `MeshService @McpDomain("mesh")`, API key auth. |
+| `playbook-bridge` | `casehub-qhorus-playbook-bridge` | Optional -- YAML playbooks as channel protocol enforcement; `PlaybookProtocolResolver`, `CompilationCache`, deadline scheduling. |
+| `corpus-llm` | `casehub-qhorus-corpus-llm` | Optional -- LLM-backed corpus variation seeder (`VariationSeeder` SPI). |
+| `graphql` | `casehub-qhorus-graphql` | GraphQL schema + resolvers for qhorus domain types. |
+| `push` | `casehub-qhorus-push` | Optional -- push protocol integration for real-time channel events to browser UIs. |
+| `agent-bridge` | `casehub-qhorus-agent-bridge` | Optional -- bridges qhorus messaging into agent providers. |
+| `e2e-cluster` | `casehub-qhorus-e2e-cluster` | Podman E2E tests for distributed mesh (7 test classes, `-Pwith-e2e-cluster`). |
+| `runtime-core` | `casehub-qhorus-runtime-core` | Framework-neutral POJOs -- `CausalGraphCore`, `SpaceCore`, `ChannelCore`, `GovernanceActDetector`, `GovernanceActMatchingService`, protocol POJOs. |
+| `runtime-spring` | `casehub-qhorus-runtime-spring` | Spring Boot auto-config for qhorus runtime. |
+| `*-core` / `*-spring` | (various) | Dual-framework variants for connector-backend, slack-channel, webhook-observer, notification-bridge, a2a-outbound, a2a-push, compliance-report, postgres-broadcaster, push, agent-card-signing. |
+| `graphql-spring` | `casehub-qhorus-graphql-spring` | Spring GraphQL controllers for qhorus domain. |
+| `qhorus-rest-spring` | `casehub-qhorus-rest-spring` | Spring REST controllers for qhorus domain. |
+| `spring-integration-test` | `casehub-qhorus-spring-integration-test` | Spring Boot composition gate -- E2E `@SpringBootTest`. |
 | `examples` | (multi-module) | `@QuarkusTest` integration examples: `type-system/` (CI, no model), `normative-layout/` (CI, no model), `agent-communication/` (requires `-Pwith-llm-examples` + Jlama). |
 
 ### API Interface Taxonomy
