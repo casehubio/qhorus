@@ -92,6 +92,14 @@ check for an active issue. If none, run issue-workflow Phase 1 first.
 | Commitment lifecycle | `docs/guides/consumer-guide.md` | §Commitment Lifecycle |
 | Consumer SPIs | `docs/guides/consumer-guide.md` | §Consumer SPIs |
 | Configuration | `docs/guides/consumer-guide.md` | §Configuration |
+| Ledger integration | `docs/guides/contributor-guide.md` | §Ledger Integration |
+| Watchdog evaluation | `docs/guides/contributor-guide.md` | §Watchdog Evaluation |
+| Principal integration | `docs/guides/contributor-guide.md` | §Principal Integration |
+| Compliance signing | `docs/guides/contributor-guide.md` | §Compliance Signing Pipeline |
+| Modules to depend on | `docs/guides/consumer-guide.md` | §Modules to Depend On |
+| Store SPIs | `docs/guides/consumer-guide.md` | §Store SPIs |
+| MCP tool surface | `docs/guides/consumer-guide.md` | §MCP Tool Surface |
+| REST API | `docs/guides/consumer-guide.md` | §REST API |
 
 ---
 
@@ -101,8 +109,6 @@ check for an active issue. If none, run issue-workflow Phase 1 first.
 mvn install -DskipTests -q              # install all modules
 mvn verify                               # full test suite
 ```
-
-**Versions:** Quarkus `3.39.3`, casehub `0.4-SNAPSHOT`. Bump together across all repos.
 
 **GitHub Packages:** `server-id: github` at `https://maven.pkg.github.com/casehubio/*`
 
@@ -118,7 +124,6 @@ Qhorus is the agent communication mesh — the peer-to-peer coordination layer.
 It has no dependency on engine or claudony. Any Quarkus app adds `casehub-qhorus`
 and gets typed channels, speech-act messages, commitments, and normative audit.
 
----
 
 ---
 

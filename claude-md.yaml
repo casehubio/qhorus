@@ -54,12 +54,35 @@ documentation_index:
 - topic: Configuration
   document: docs/guides/consumer-guide.md
   section: §Configuration
+- topic: Ledger integration
+  document: docs/guides/contributor-guide.md
+  section: §Ledger Integration
+- topic: Watchdog evaluation
+  document: docs/guides/contributor-guide.md
+  section: §Watchdog Evaluation
+- topic: Principal integration
+  document: docs/guides/contributor-guide.md
+  section: §Principal Integration
+- topic: Compliance signing
+  document: docs/guides/contributor-guide.md
+  section: §Compliance Signing Pipeline
+- topic: Modules to depend on
+  document: docs/guides/consumer-guide.md
+  section: §Modules to Depend On
+- topic: Store SPIs
+  document: docs/guides/consumer-guide.md
+  section: §Store SPIs
+- topic: MCP tool surface
+  document: docs/guides/consumer-guide.md
+  section: §MCP Tool Surface
+- topic: REST API
+  document: docs/guides/consumer-guide.md
+  section: §REST API
 build:
   commands:
   - 'mvn install -DskipTests -q              # install all modules'
   - 'mvn verify                               # full test suite'
   notes:
-  - '**Versions:** Quarkus `3.39.3`, casehub `0.4-SNAPSHOT`. Bump together across all repos.'
   - '**GitHub Packages:** `server-id: github` at `https://maven.pkg.github.com/casehubio/*`'
   - '**Use `mvn` not `./mvnw`** — wrapper not configured.'
 repo_sections:
@@ -70,8 +93,7 @@ repo_sections:
 
     and gets typed channels, speech-act messages, commitments, and normative audit.
 
-
-    ---'
+    '
 critical_gotchas:
 - '**Named datasource required.** Qhorus entities need a `qhorus` named datasource. Without it, entities silently go to the
   default PU and may collide with app entities.'
