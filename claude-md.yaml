@@ -1,0 +1,85 @@
+name: casehub-qhorus
+stack: Java 21 (on Java 26 JVM), Quarkus 3.39.3, quarkus-mcp-server 1.11.1
+github: casehubio/qhorus
+work_tracking: true
+routing:
+- artifact: adr
+  destination: project
+  notes: '`docs/adr/` — promoted at epic close'
+- artifact: specs
+  destination: project
+  notes: '`docs/specs/` — promoted at epic close'
+- artifact: blog
+  destination: project
+  notes: '`docs/blog/` — promoted at work end'
+- artifact: plans
+  destination: workspace
+  notes: stay permanently
+- artifact: design journal
+  destination: workspace
+  notes: JOURNAL.md stays permanently
+- artifact: snapshots
+  destination: workspace
+  notes: stay permanently
+- artifact: handover
+  destination: workspace
+documentation_index:
+- topic: Module structure (45 modules)
+  document: docs/guides/contributor-guide.md
+  section: §Module Structure
+- topic: API interface taxonomy
+  document: docs/guides/contributor-guide.md
+  section: §API Interface Taxonomy
+- topic: Dispatch gate internals
+  document: docs/guides/contributor-guide.md
+  section: §Dispatch Gate
+- topic: Channel gateway
+  document: docs/guides/contributor-guide.md
+  section: §Channel Gateway Internals
+- topic: Delivery service
+  document: docs/guides/contributor-guide.md
+  section: §Delivery Service
+- topic: Protocol enforcement SPI
+  document: docs/guides/contributor-guide.md
+  section: §Protocol Enforcement SPI
+- topic: Channels & message types
+  document: docs/guides/consumer-guide.md
+  section: §Key Abstractions
+- topic: Commitment lifecycle
+  document: docs/guides/consumer-guide.md
+  section: §Commitment Lifecycle
+- topic: Consumer SPIs
+  document: docs/guides/consumer-guide.md
+  section: §Consumer SPIs
+- topic: Configuration
+  document: docs/guides/consumer-guide.md
+  section: §Configuration
+build:
+  commands:
+  - 'mvn install -DskipTests -q              # install all modules'
+  - 'mvn verify                               # full test suite'
+  notes:
+  - '**Versions:** Quarkus `3.39.3`, casehub `0.4-SNAPSHOT`. Bump together across all repos.'
+  - '**GitHub Packages:** `server-id: github` at `https://maven.pkg.github.com/casehubio/*`'
+  - '**Use `mvn` not `./mvnw`** — wrapper not configured.'
+repo_sections:
+- title: Communication Mesh
+  content: 'Qhorus is the agent communication mesh — the peer-to-peer coordination layer.
+
+    It has no dependency on engine or claudony. Any Quarkus app adds `casehub-qhorus`
+
+    and gets typed channels, speech-act messages, commitments, and normative audit.
+
+
+    ---'
+critical_gotchas:
+- '**Named datasource required.** Qhorus entities need a `qhorus` named datasource. Without it, entities silently go to the
+  default PU and may collide with app entities.'
+- '**`MessageObserver` scope.** `LOCAL` observers fire in-process only. `CLUSTER` observers (WebSocket, Kafka, Webhook) need
+  their backend module on the classpath — missing it silently drops events.'
+- '**AllowedWriters ACL on channels.** If a channel has `allowedWriters` set, dispatches from senders not in the list are
+  silently dropped (WARN logged). Omit `allowedWriters` for open channels.'
+- '**Governance corpus patterns need literal anchors.** `PatternDiscriminator` strips patterns without at least one literal
+  word at startup. Pure-variable patterns (`${decision}`) match arbitrary input.'
+repo_key: qhorus
+project_type: java
