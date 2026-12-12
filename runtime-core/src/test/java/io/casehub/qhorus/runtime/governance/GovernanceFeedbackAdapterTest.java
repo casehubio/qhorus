@@ -48,6 +48,13 @@ class GovernanceFeedbackAdapterTest {
         assertThat(registry.resolve("new-act", "governance:custom")).isPresent();
     }
 
+    @Test
+    void unavailableAdapterIsNoOp() {
+        var adapter = new GovernanceFeedbackAdapter(null, null);
+        assertThat(adapter.isAvailable()).isFalse();
+        adapter.confirmAct("approval", "governance:review", "text", Map.of());
+    }
+
     private static class StubIntentRegistry implements IntentRegistry {
         private final ConcurrentHashMap<String, AtomicIntent> intents = new ConcurrentHashMap<>();
 

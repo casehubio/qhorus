@@ -65,7 +65,10 @@ public class CdiMessageService extends MessageService {
                              io.casehub.qhorus.api.spi.MeshAutoRegistrar meshAutoRegistrar,
                              io.casehub.qhorus.runtime.governance.GovernanceActMatchingService governanceActMatchingService,
                              com.fasterxml.jackson.databind.ObjectMapper objectMapper,
-                             Instance<io.casehub.qhorus.runtime.governance.StructuredDeclarationHolder> structuredDeclarationHolderInstance) {
+                             Instance<io.casehub.qhorus.runtime.governance.StructuredDeclarationHolder> structuredDeclarationHolderInstance,
+                             Instance<io.casehub.platform.api.nlp.IntentNormaliser> intentNormaliserInstance,
+                             io.casehub.qhorus.api.governance.GovernanceActCatalogue governanceActCatalogue,
+                             io.casehub.qhorus.runtime.governance.GovernanceSessionReporter governanceSessionReporter) {
         super(channelService, crossTenantChannelStore, currentPrincipal,
               messageStore, commitmentService, messageTypePolicy, rateLimiter, config,
               obligorTrustPolicy, tsr, instanceService, deliverySignalQueue, topicService,
@@ -86,8 +89,14 @@ public class CdiMessageService extends MessageService {
               config.correction().maxPerMessage(),
               meshAutoRegistrar,
               config.mesh().participationPolicy());
+        io.casehub.qhorus.runtime.governance.IntentNormaliserExtractionLayer intentLayer =
+                intentNormaliserInstance.isResolvable()
+                        ? new io.casehub.qhorus.runtime.governance.IntentNormaliserExtractionLayer(
+                                intentNormaliserInstance.get(), governanceActCatalogue,
+                                governanceSessionReporter.isAvailable() ? governanceSessionReporter : null)
+                        : null;
         setGovernanceActDetector(new io.casehub.qhorus.runtime.governance.GovernanceActDetector(
-                governanceActMatchingService, commitmentStore, objectMapper));
+                governanceActMatchingService, commitmentStore, objectMapper, intentLayer));
         if (structuredDeclarationHolderInstance.isResolvable()) {
             setStructuredDeclarationSupplier(() -> {
                 try {

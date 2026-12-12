@@ -16,12 +16,23 @@ public class GovernanceFeedbackAdapter {
     private final IntentFeedback feedback;
 
     public GovernanceFeedbackAdapter(IntentRegistry intentRegistry, IntentFeedback feedback) {
-        this.intentRegistry = Objects.requireNonNull(intentRegistry, "intentRegistry");
-        this.feedback = Objects.requireNonNull(feedback, "feedback");
+        this.intentRegistry = intentRegistry;
+        this.feedback = feedback;
+    }
+
+    protected GovernanceFeedbackAdapter() {
+        this(null, null);
+    }
+
+    public boolean isAvailable() {
+        return intentRegistry != null && feedback != null;
     }
 
     public void confirmAct(String actTypeName, String namespace,
                            String originalText, Map<String, String> extractedFields) {
+        if (!isAvailable()) {
+            return;
+        }
         AtomicIntent intent = intentRegistry.resolve(actTypeName, namespace)
                 .orElseGet(() -> {
                     var newIntent = new AtomicIntent(actTypeName, namespace,

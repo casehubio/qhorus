@@ -23,11 +23,19 @@ public class IntentNormaliserExtractionLayer {
 
     private final IntentNormaliser normaliser;
     private final GovernanceActCatalogue catalogue;
+    private final GovernanceSessionReporter sessionReporter;
 
     public IntentNormaliserExtractionLayer(IntentNormaliser normaliser,
                                            GovernanceActCatalogue catalogue) {
+        this(normaliser, catalogue, null);
+    }
+
+    public IntentNormaliserExtractionLayer(IntentNormaliser normaliser,
+                                           GovernanceActCatalogue catalogue,
+                                           GovernanceSessionReporter sessionReporter) {
         this.normaliser = Objects.requireNonNull(normaliser, "normaliser");
         this.catalogue = Objects.requireNonNull(catalogue, "catalogue");
+        this.sessionReporter = sessionReporter;
     }
 
     public List<DispatchAdvisory> extract(String content, MessageType type,
@@ -42,18 +50,31 @@ public class IntentNormaliserExtractionLayer {
                 .toList();
 
         List<DispatchAdvisory> advisories = new ArrayList<>();
+        List<IntentResolution.Resolved> resolvedIntents = new ArrayList<>();
 
         for (String namespace : namespaces) {
             IntentResolution resolution = normaliser.resolve(content, namespace);
-            if (resolution instanceof IntentResolution.Resolved resolved) {
-                advisories.add(toAdvisory(resolved, namespace));
+            switch (resolution) {
+                case IntentResolution.Resolved resolved -> {
+                    advisories.add(toResolvedAdvisory(resolved, namespace));
+                    checkParameterCompleteness(resolved, namespace, advisories);
+                    resolvedIntents.add(resolved);
+                }
+                case IntentResolution.Ambiguous ambiguous ->
+                    advisories.add(toAmbiguityAdvisory(ambiguous, namespace));
+                case IntentResolution.Unresolved u -> {}
+                case IntentResolution.OutOfScope o -> {}
             }
+        }
+
+        if (sessionReporter != null && resolvedIntents.size() >= 2) {
+            sessionReporter.reportIfMultiIntent("governance", content, resolvedIntents);
         }
 
         return advisories;
     }
 
-    private DispatchAdvisory toAdvisory(IntentResolution.Resolved resolved, String namespace) {
+    private DispatchAdvisory toResolvedAdvisory(IntentResolution.Resolved resolved, String namespace) {
         Map<String, Object> evidence = new LinkedHashMap<>();
         evidence.put("template_namespace", namespace);
         evidence.put("template_name", resolved.intent().name());
@@ -68,5 +89,44 @@ public class IntentNormaliserExtractionLayer {
         return new DispatchAdvisory(SOURCE, Severity.ADVISORY,
                 "Intent-normaliser governance act: " + namespace + ":" + resolved.intent().name(),
                 evidence, SuggestedAction.LOG);
+    }
+
+    private DispatchAdvisory toAmbiguityAdvisory(IntentResolution.Ambiguous ambiguous, String namespace) {
+        String candidates = ambiguous.candidates().stream()
+                .map(r -> r.intent().name() + " (" + String.format("%.2f", r.confidence().score()) + ")")
+                .collect(Collectors.joining(", "));
+
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("template_namespace", namespace);
+        evidence.put("candidate_count", ambiguous.candidates().size());
+        evidence.put("candidates", candidates);
+
+        return new DispatchAdvisory(SOURCE, Severity.WARNING,
+                "Ambiguous intent resolution in " + namespace + ": " + candidates,
+                evidence, SuggestedAction.INVESTIGATE);
+    }
+
+    private void checkParameterCompleteness(IntentResolution.Resolved resolved, String namespace,
+                                             List<DispatchAdvisory> advisories) {
+        var requiredParams = resolved.intent().parameters();
+        if (requiredParams.isEmpty()) {
+            return;
+        }
+        var extractedKeys = resolved.extractedFields().keySet();
+        var missing = requiredParams.stream()
+                .filter(p -> !extractedKeys.contains(p))
+                .toList();
+        if (!missing.isEmpty()) {
+            Map<String, Object> evidence = new LinkedHashMap<>();
+            evidence.put("template_namespace", namespace);
+            evidence.put("template_name", resolved.intent().name());
+            evidence.put("missing_parameters", String.join(", ", missing));
+            evidence.put("template_score", resolved.confidence().score());
+
+            advisories.add(new DispatchAdvisory(SOURCE, Severity.WARNING,
+                    "Incomplete parameters for " + namespace + ":" + resolved.intent().name()
+                            + " — missing: " + String.join(", ", missing),
+                    evidence, SuggestedAction.INVESTIGATE));
+        }
     }
 }
