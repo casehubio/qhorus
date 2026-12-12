@@ -1,8 +1,12 @@
 package io.casehub.qhorus.runtime.governance;
 
+import io.casehub.platform.api.nlp.AtomicIntent;
 import io.casehub.platform.api.nlp.CaseFoldingTextNormaliser;
+import io.casehub.platform.api.nlp.IntentRegistry;
+import io.casehub.platform.api.nlp.ManagedVariationCorpus;
 import io.casehub.platform.api.nlp.NormalisationChain;
 import io.casehub.platform.api.nlp.TextNormaliser;
+import io.casehub.platform.api.nlp.VariationCorpusRegistry;
 import io.casehub.qhorus.api.governance.CorpusCandidate;
 import io.casehub.qhorus.api.governance.GovernanceActCatalogue;
 import io.casehub.qhorus.api.governance.GovernanceActTemplate;
@@ -17,14 +21,17 @@ import io.casehub.yaml.core.resolver.VariableConstraint;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @ApplicationScoped
@@ -43,16 +50,22 @@ public class GovernanceCorpusBootstrap {
     private final QhorusConfig config;
     private final CorpusCandidateStore candidateStore;
     private final GovernanceActCatalogue catalogue;
+    private final IntentRegistry intentRegistry;
+    private final VariationCorpusRegistry variationCorpusRegistry;
 
     @Inject
     public GovernanceCorpusBootstrap(InMemoryTemplateRegistry registry,
                                      QhorusConfig config,
                                      CorpusCandidateStore candidateStore,
-                                     GovernanceActCatalogue catalogue) {
+                                     GovernanceActCatalogue catalogue,
+                                     Instance<IntentRegistry> intentRegistryInstance,
+                                     Instance<VariationCorpusRegistry> variationCorpusRegistryInstance) {
         this.registry = registry;
         this.config = config;
         this.candidateStore = candidateStore;
         this.catalogue = catalogue;
+        this.intentRegistry = intentRegistryInstance.isResolvable() ? intentRegistryInstance.get() : null;
+        this.variationCorpusRegistry = variationCorpusRegistryInstance.isResolvable() ? variationCorpusRegistryInstance.get() : null;
     }
 
     GovernanceCorpusBootstrap() {
@@ -60,6 +73,8 @@ public class GovernanceCorpusBootstrap {
         this.config = null;
         this.candidateStore = null;
         this.catalogue = null;
+        this.intentRegistry = null;
+        this.variationCorpusRegistry = null;
     }
 
     static final TextNormaliser CORPUS_NORMALISER =
@@ -72,6 +87,7 @@ public class GovernanceCorpusBootstrap {
         }
         loadCorpus(registry, CORPUS_NORMALISER);
         loadApprovedCandidates(registry, candidateStore, catalogue, CORPUS_NORMALISER);
+        registerIntentsFromCorpus(registry, intentRegistry, variationCorpusRegistry);
     }
 
     static void loadCorpus(InMemoryTemplateRegistry registry) {
@@ -168,6 +184,37 @@ public class GovernanceCorpusBootstrap {
         if (loaded > 0) {
             LOG.infof("Governance corpus: %d DB-approved patterns loaded across %d namespace(s)",
                       loaded, byNamespace.size());
+        }
+    }
+
+    static void registerIntentsFromCorpus(InMemoryTemplateRegistry registry,
+                                           IntentRegistry intentRegistry,
+                                           VariationCorpusRegistry variationCorpusRegistry) {
+        if (intentRegistry == null) {
+            return;
+        }
+        int intents = 0;
+        int variations = 0;
+        for (String namespace : registry.namespaces()) {
+            for (TemplateSchema schema : registry.schemas(namespace)) {
+                Set<String> paramNames = schema.variables() != null
+                        ? new HashSet<>(schema.variables().keySet()) : Set.of();
+                intentRegistry.register(new AtomicIntent(schema.templateName(), namespace, paramNames));
+                intents++;
+
+                if (variationCorpusRegistry != null && !schema.patterns().isEmpty()) {
+                    ManagedVariationCorpus corpus = variationCorpusRegistry.resolve(namespace)
+                            .orElse(null);
+                    if (corpus != null) {
+                        corpus.register(schema.templateName(), new HashSet<>(schema.patterns()));
+                        variations += schema.patterns().size();
+                    }
+                }
+            }
+        }
+        if (intents > 0) {
+            LOG.infof("Intent registration: %d intents registered, %d variations across %d namespace(s)",
+                      intents, variations, registry.namespaces().size());
         }
     }
 
