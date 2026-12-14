@@ -66,6 +66,7 @@ public class AgentInvocationRunner implements Runnable {
                     case AgentEvent.ThinkingDelta ignored -> {}
                     case AgentEvent.ToolCallDelta ignored -> {}
                     case AgentEvent.ToolResult ignored -> {}
+                    case AgentEvent.ReflexResolved ignored -> {}
                 }
             }
 
