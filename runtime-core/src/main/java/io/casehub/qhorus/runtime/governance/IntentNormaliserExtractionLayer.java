@@ -64,6 +64,17 @@ public class IntentNormaliserExtractionLayer {
                     advisories.add(toAmbiguityAdvisory(ambiguous, namespace));
                 case IntentResolution.Unresolved u -> {}
                 case IntentResolution.OutOfScope o -> {}
+                case IntentResolution.Composed composed -> {
+                    for (var clause : composed.clauses()) {
+                        if (clause.resolution() instanceof IntentResolution.Resolved r) {
+                            advisories.add(toResolvedAdvisory(r, namespace));
+                            checkParameterCompleteness(r, namespace, advisories);
+                            resolvedIntents.add(r);
+                        } else if (clause.resolution() instanceof IntentResolution.Ambiguous a) {
+                            advisories.add(toAmbiguityAdvisory(a, namespace));
+                        }
+                    }
+                }
             }
         }
 
