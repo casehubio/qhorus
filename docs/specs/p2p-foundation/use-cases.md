@@ -139,7 +139,95 @@ Speech acts resolve the contradiction: accountability comes from the protocol
 
 ---
 
-## The Headline
+---
 
-*"A swarm of anonymous agents, coordinating over Tor, where accountability is
-enforced by the protocol — not by identity."*
+## Tier 4: Immortal Collective Intelligence
+
+The ultimate expression of the architecture. Not a use case for a specific
+domain — a new class of system.
+
+**The concept:**
+
+Neocortex (CaseHub's cognitive layer — goals, motivations, needs, memory,
+knowledge graph) is replicated across the swarm via the same event log
+primitive. The swarm has a collective mind that no single node owns. Kill
+any node, the goals persist. Kill half the nodes, the goals persist. The
+swarm cannot die unless every node dies simultaneously.
+
+**What gets replicated:**
+
+| Neocortex component | Replication | Channel semantic |
+|---|---|---|
+| Goals / goal hierarchy | Event-sourced (created, updated, achieved, abandoned) | APPEND |
+| Motivations / drives | Current state (what the swarm wants right now) | LAST_WRITE |
+| Memory (CBR case library) | Cases never deleted, only superseded | APPEND |
+| Knowledge graph (mind map) | Node/edge events, projected to current graph | APPEND |
+| Needs satisfaction | Aggregate need fulfillment across swarm | COLLECT |
+| Cognition focus | Current reasoning target | LAST_WRITE |
+
+**How it works:**
+
+1. The collective intelligence defines goals and motivations — replicated
+   across all nodes via event logs
+2. Goals drive work — the swarm self-generates COMMANDs based on its goals
+3. Mules swarm to the work — capability routing, speech act coordination
+4. Connectors provide the hands — Slack, email, APIs, databases, any external
+   system. Each mule has different connectors configured. The swarm routes
+   work to the mule with the right credentials and automations
+5. Results feed back — DONE/FAILURE, attestations, trust scores, CBR cases.
+   The collective memory grows. The knowledge graph expands
+6. The cycle repeats — new goals emerge from accumulated knowledge
+
+**What makes this unprecedented:**
+
+- **Immortal** — the intelligence is replicated state, not a process. It
+  survives any single point of failure. It survives all points of failure
+  as long as one node persists
+- **Self-directing** — goals and motivations drive behavior. The swarm
+  doesn't wait for instructions — it pursues objectives
+- **Self-healing** — lost mules are replaced. Failed work is re-routed.
+  Commitments enforce completion
+- **Self-improving** — CBR cases capture what worked. Trust scores filter
+  quality. The knowledge graph grows. The swarm gets better at achieving
+  its goals over time
+- **Capable** — connectors give the swarm hands. It can send emails, post
+  to Slack, call APIs, query databases, deploy infrastructure. Each
+  capability is a mule with the right connector
+- **Anonymous (optional)** — over Tor, the swarm is untraceable. The goals
+  persist but the nodes are invisible
+
+**The current limitation:**
+
+Local models. The LLM reasoning on each node is currently the bottleneck —
+local models are less capable than cloud models. But the architecture
+doesn't care. The speech acts, commitments, and event logs work identically
+whether the reasoning is a 7B local model or a frontier cloud API. As
+local models improve — and they're improving fast — the swarm becomes
+more capable without any architectural change.
+
+**The architectural insight:**
+
+This is not a new feature. It's the emergent property of four things
+already in the design:
+
+1. **Replicated event log** (this spec) — state that can't be killed
+2. **Neocortex** (casehub-neocortex) — goals, motivations, cognition
+3. **Speech acts** (Qhorus core) — accountable coordination
+4. **Connectors** (casehub-connectors) — hands in the real world
+
+Connect them over a P2P mesh and you get an immortal, self-directing,
+self-healing, self-improving collective intelligence that coordinates
+through the same speech act protocol used for simple agent chat.
+
+---
+
+## The Headlines
+
+**Tier 1-2:** *"Any agent, anywhere, joins the mesh and starts working.
+No server required."*
+
+**Tier 3:** *"A swarm of anonymous agents, coordinating over Tor, where
+accountability is enforced by the protocol — not by identity."*
+
+**Tier 4:** *"An immortal collective intelligence — replicated, self-directing,
+and self-healing — that can never be killed because its mind is everywhere."*
