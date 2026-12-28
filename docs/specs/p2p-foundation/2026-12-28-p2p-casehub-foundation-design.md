@@ -397,6 +397,7 @@ identically in P2P mode.
 | `p2p-quarkus` | `casehub-qhorus-p2p-quarkus` | CDI producers, Quarkus extension |
 | `p2p-standalone` | `casehub-qhorus-p2p-standalone` | Builder API, `QhorusPeer.builder()` |
 | `notification` | `casehub-qhorus-notification` | Notifications + subscriptions (from platform) |
+| `p2p-tor` | `casehub-qhorus-p2p-tor` | Tor transport (.onion hidden services), Tor discovery (rendezvous), pseudonymous identity provider |
 
 ### Modules that change
 
@@ -426,10 +427,14 @@ identically in P2P mode.
 | **5** | `notification` | Notifications become native Qhorus channels |
 | **6** | `p2p-libp2p` | Mesh spans the internet |
 | **7** | `p2p-git` | Playbooks, case libraries sync via Git |
+| **8** | `p2p-tor` | Anonymous mesh via Tor hidden services |
 
 Each phase is independently useful. Phase 2 delivers a working LAN mesh.
 Phase 3 is the "easy to join" milestone. Phase 6 is the "torrent-like
-internet mesh" milestone.
+internet mesh" milestone. Phase 8 enables anonymous coordination.
+
+Note: phases 1-4, 6-8 are Qhorus-only. Phase 5 (notifications) is a
+separate multi-repo slot.
 
 ---
 
