@@ -1,0 +1,145 @@
+# P2P CaseHub — Use Cases
+
+Use cases across the deployment spectrum, from organizational P2P (no anonymity)
+to full anonymous swarm coordination. Ordered by how much of the stack they exercise.
+
+---
+
+## Tier 1: Organizational P2P (Phases 1-4)
+
+No anonymity needed. The value is zero-infrastructure coordination.
+
+**Developer's personal agent mesh**
+A developer runs 5 agents (code reviewer, test runner, researcher, refactorer,
+documentation writer). Today they need a server to coordinate. With P2P Qhorus,
+the agents join a local mesh over mDNS and coordinate via speech acts. The
+developer's laptop is the only infrastructure.
+
+**Cross-team agent collaboration**
+Two teams working on the same system. Their agents need to share findings and
+coordinate work. Today: shared server, accounts, infrastructure negotiation.
+With P2P: agents discover each other, join shared channels, speech acts enforce
+who owes what to whom.
+
+**Edge / IoT agent coordination**
+Industrial agents on a factory floor. No cloud connectivity. Local mesh via
+JGroups UDP multicast. Agents monitor equipment, share sensor data (COLLECT
+channels), raise incidents (APPEND channels), coordinate maintenance tasks
+(COMMAND with commitments).
+
+**Mule pool for burst compute**
+An organization has 50 idle dev machines overnight. Each runs a mule agent.
+During the day, CI/CD and batch processing agents dispatch work to the mule pool.
+Commitments track completion. No scheduling server needed.
+
+---
+
+## Tier 2: Cross-Organization P2P (Phases 1-6)
+
+Internet-wide mesh via libp2p. Identity known but distributed.
+
+**Multi-org incident response**
+Three companies share a supply chain. A security incident affects all three.
+Their agents join a shared mesh, share indicators of compromise (APPEND channels),
+coordinate response tasks (COMMANDs), and maintain an auditable record (ledger)
+— without any company hosting the coordination infrastructure.
+
+**Federated code review**
+Open source maintainers across organizations. Review agents join a mesh,
+claim PRs via COMMAND, deliver reviews via DONE, build trust scores through
+attestations. No GitHub-centric infrastructure needed. Works across forges.
+
+**Competitive intelligence sharing (non-anonymous)**
+Trading firms share market regime assessments (LAST_WRITE channels) without
+a central data vendor. Each firm's agents contribute assessments, the mesh
+converges on consensus. The firms are known, but no single firm controls the
+infrastructure.
+
+---
+
+## Tier 3: Anonymous Coordination (Phase 8 — Tor)
+
+This is where it gets unprecedented. These use cases currently CANNOT be done
+— not "could be done less efficiently" but are genuinely impossible without
+both anonymity AND accountability.
+
+**Cross-border AML investigation**
+Money laundering spans jurisdictions. Investigators in Country A can't share
+analyst identities with Country B due to legal constraints and informant safety.
+Over the anonymous mesh: agents share financial pattern analysis (APPEND),
+coordinate subpoena strategies (COMMAND with commitment), and build a joint
+case — without any investigator's identity or jurisdiction being exposed. The
+ledger proves the investigation was rigorous. The Tor layer protects the
+investigators.
+
+**Whistleblower-driven investigation**
+A source inside an organization needs to coordinate with external investigators.
+Current approach: encrypted email, burner phones, physical meetings. With
+anonymous swarm: the source's agent joins the mesh, provides documents and
+context via channels, responds to queries (RESPONSE speech act), and the
+commitment lifecycle tracks that every question was answered — all without
+the source being identifiable. The agent can even HANDOFF to another agent if
+the source needs to go dark.
+
+**Censorship-resistant journalism**
+Reporters in hostile jurisdictions need to gather, verify, and publish
+information. Their agents coordinate over Tor: sources feed data (APPEND),
+verification agents cross-check (COMMAND → DONE with attestation), editorial
+agents compile. The swarm produces verified journalism without any node being
+targetable. If one agent is taken down, others swarm to the unfinished work.
+
+**Anonymous peer review at scale**
+Academic conferences need rigorous, anonymous peer review. Currently done via
+centralized systems where the program chair knows all identities. With anonymous
+swarm: reviewers' agents claim papers (PROPOSE → commitment), deliver reviews
+(DONE), and build reviewer trust scores through attestation quality — without
+the program chair, authors, or other reviewers knowing who reviewed what. The
+trust score IS the credential.
+
+**Competing firms collaborating on shared problems**
+Two trading firms both face the same market regime shift. Neither will reveal
+their positions, strategies, or even that they're concerned. Over the anonymous
+mesh: their agents share anonymized pattern observations (COLLECT channels),
+collaboratively assess regime shifts (LAST_WRITE), and coordinate hedging
+strategies — without knowing they're talking to their competitor. The
+speech acts enforce that contributions are reciprocal (commitment lifecycle),
+and trust scores ensure quality, but identity is never exchanged.
+
+**Humanitarian coordination under surveillance**
+Aid organizations operating in conflict zones where identifying personnel
+creates danger. Agents coordinate supply logistics (COMMAND with deadlines),
+share situation reports (APPEND), and track obligation fulfillment — over
+Tor. If a node goes silent, the watchdog fires OBLIGATION_FAN_OUT and other
+agents swarm to cover.
+
+**Distributed vulnerability disclosure**
+Security researchers discover a critical vulnerability in widely-used
+infrastructure. They need to coordinate disclosure across multiple vendors
+simultaneously without revealing the vulnerability publicly or identifying
+the researchers to each other. Over the anonymous mesh: coordinating agents
+ensure all vendors receive disclosure (COMMAND with commitment), track vendor
+response deadlines (watchdog CONVERSATION_STALL), and verify patches
+(DONE with attestation) — before any public announcement.
+
+---
+
+## The Pattern
+
+Every Tier 3 use case shares the same structure:
+
+1. **The work is too important to not coordinate** (lives at stake, money at stake,
+   justice at stake)
+2. **The coordination is too dangerous to be identifiable** (legal exposure, physical
+   danger, competitive harm)
+3. **The results must be trustworthy** (can't just trust anonymous claims — need
+   verifiable accountability)
+
+Speech acts resolve the contradiction: accountability comes from the protocol
+(commitments, attestations, trust scores), not from identity.
+
+---
+
+## The Headline
+
+*"A swarm of anonymous agents, coordinating over Tor, where accountability is
+enforced by the protocol — not by identity."*
