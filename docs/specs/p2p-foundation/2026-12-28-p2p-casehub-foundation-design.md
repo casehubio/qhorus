@@ -173,8 +173,8 @@ state that peers seed and sync.
 ### Event log entry structure
 
 Each entry is:
-- **Content-addressed** — hash of (payload + previous hash)
-- **Signed** — agent's DID key signs the entry (tamper-evident, non-repudiable)
+- **Content-addressed** — hash of ALL integrity-critical fields
+- **Signed** — agent's DID key signs the hash (tamper-evident, non-repudiable)
 - **Causally ordered** — vector clock stamps causal dependencies
 - **Typed** — domain event type (message, commitment, notification, task, data)
 
@@ -182,7 +182,9 @@ Each entry is:
 ┌─────────────────────────────────────────────┐
 │ EventLogEntry                               │
 ├─────────────────────────────────────────────┤
-│ hash: SHA-256(payload + previousHash)       │
+│ hash: SHA-256(agentDid + vectorClock +      │
+│       timestamp + domain + eventType +      │
+│       payload + previousHash)               │
 │ previousHash: hash of prior entry (per-     │
 │              agent chain, null at genesis)  │
 │ signature: Ed25519 sign(hash, agentKey)     │
@@ -246,12 +248,18 @@ storage:
 ### Torrent-style sync (joining a channel)
 
 1. **Announce** — peer tells the mesh "I want channel X"
-2. **Peers respond** with Merkle root hash and entry count
-3. **Root comparison** — matching roots = peers agree on state. Divergent roots
-   trigger Merkle tree traversal to find divergence point (O(log n))
+2. **Peers respond** with per-agent Merkle root hashes and entry counts. Each
+   agent that has written to the channel has its own Merkle chain; peers report
+   a root hash per agent chain (e.g., `{agentA: root_abc, agentB: root_def}`).
+3. **Per-agent root comparison** — for each agent chain, compare roots across
+   responding peers. Matching roots = peers agree on that agent's history.
+   Divergent roots trigger Merkle tree traversal on the divergent chain to find
+   the divergence point (O(log n) per divergent chain). Complexity scales with
+   the number of agents who have written to the channel, not entry count.
 4. **Chunked download** — fetch missing entries from multiple peers in parallel.
-   Each chunk is independently verifiable (hash + signature)
-5. **Replay** — fold entries through `ChannelProjection<S>` to derive current state
+   Each chunk is independently verifiable (hash + signature per entry)
+5. **Replay** — fold entries from all agent chains through `ChannelProjection<S>`,
+   ordered by vector clock, to derive current state
 6. **Live** — subscribe to gossip for new entries going forward
 
 ### Snapshots (checkpoint optimisation)
@@ -259,10 +267,39 @@ storage:
 For long-lived channels, full replay from genesis is expensive:
 
 - Periodically, peers compute a snapshot: projected state at a known log position
-- Snapshot is signed by the computing peer, includes Merkle root at that position
+- Snapshot is signed by the computing peer, includes per-agent Merkle roots at
+  that position plus the vector clock frontier (each agent's latest sequence)
 - Joining peers download snapshot + entries after it, verify chain connects,
   replay only the tail
-- Multiple peers' snapshots cross-verified for trust
+
+**Snapshot cross-verification protocol:**
+
+A joining peer requests snapshots from multiple peers and verifies them:
+
+1. **Merkle root comparison:** Snapshots at the same log position from different
+   peers must have identical per-agent Merkle roots. If roots match, the
+   projected state is trusted (the inputs were identical, and the projection is
+   deterministic). If roots diverge, the peer falls back to full replay for the
+   divergent agent chains.
+
+2. **Minimum attestation:** A snapshot is trusted when at least 2 independent
+   peers (configurable via `snapshot.min-attestors`, default 2) produce
+   snapshots with matching Merkle roots at the same position. Single-peer
+   snapshots are accepted only in personal meshes (high trust) or when no other
+   peers are available (with a warning logged).
+
+3. **Byzantine defence:** A byzantine peer can forge a snapshot with valid
+   Merkle roots but corrupted projected state only if it also forges the
+   underlying Merkle chains — which would be detectable during tail replay
+   (the tail entries' hashes won't connect to the snapshot's Merkle roots).
+   Snapshot-only corruption without chain forgery is impossible because the
+   projection is deterministic: same inputs → same output. If the Merkle roots
+   match between the byzantine peer and an honest peer, the projected state
+   must also match.
+
+4. **Fallback:** If snapshot verification fails (too few attestors, root
+   mismatch, chain discontinuity), the peer falls back to full replay from
+   genesis. This is slow but always correct.
 
 ### Ledger sync strategies (pluggable via LedgerSyncStrategy)
 
@@ -314,6 +351,45 @@ are resolved to current instances at channel creation. New peers joining with
 that role after creation are advisory participants, not required contributors.
 This matches how the existing server-mode implementation locks the
 `barrierContributors` list at channel instantiation.
+
+### Commitment conflict resolution in P2P mode
+
+In server mode, `CommitmentService` uses `@Transactional` database operations
+to serialize concurrent terminal transitions — the DB ensures only one terminal
+state wins. In P2P mode, concurrent terminal events can exist in the event log
+(e.g., DONE and EXPIRED posted during a network partition).
+
+**Deterministic conflict resolution rule:** When the commitment projection
+encounters multiple terminal events for the same commitment, they are resolved
+by type-based precedence:
+
+```
+FULFILLED > DECLINED > FAILED > DELEGATED > EXPIRED
+```
+
+Rationale: evidence of work (FULFILLED) always beats a timeout (EXPIRED).
+An explicit refusal (DECLINED) beats a timeout. An attempted-but-failed
+resolution (FAILED) beats a timeout. A delegation (DELEGATED) beats a timeout
+because a child commitment was created. EXPIRED is the lowest-priority terminal
+state because it carries no evidence of agent action — it is a deadline lapse.
+
+This means: if the obligor completes the work and posts DONE during a partition,
+but the requester's side fires OBLIGATION_FAN_OUT and posts EXPIRED, the
+commitment resolves as FULFILLED after partition healing. The obligor's work
+is not silently discarded.
+
+**Expiry semantics in P2P mode:** EXPIRED is a **log event**, not a local
+projection. The peer whose `OBLIGATION_FAN_OUT` watchdog fires posts an
+EXPIRED event entry to the event log, signed with that peer's DID. This
+makes the expiry auditable and tamper-evident (unlike a local-only projection
+that leaves no trace).
+
+**Duplicate expiry prevention:** Multiple peers may independently detect
+the same overdue commitment and each post EXPIRED entries. This is harmless:
+the projection applies the same conflict resolution rule regardless of how
+many EXPIRED entries exist. The first EXPIRED entry observed is authoritative;
+duplicates are idempotent. No coordination is needed to prevent duplicate
+posts — the event log tolerates them by design.
 
 ### Application-level shared state
 
@@ -562,7 +638,6 @@ identically in P2P mode.
 | `p2p-quarkus` | `casehub-qhorus-p2p-quarkus` | CDI producers, Quarkus extension |
 | `p2p-standalone` | `casehub-qhorus-p2p-standalone` | Builder API, `QhorusPeer.builder()` |
 | `notification` | `casehub-qhorus-notification` | Notifications + subscriptions (from platform) — Phase 5 is a separate multi-repo slot; scope, migration path, and notification-bridge deprecation are defined in that slot's spec |
-| `p2p-tor` | `casehub-qhorus-p2p-tor` | Tor transport (.onion hidden services), Tor discovery (rendezvous), pseudonymous identity provider |
 
 ### Modules that change
 
@@ -610,6 +685,60 @@ server-mode commitments use PostgreSQL transactions; P2P commitments use the
 event log. Cross-boundary correlation is possible; cross-boundary transaction
 atomicity is not. This is an explicit constraint of hybrid topology.
 
+### Relay bridge adapter (hybrid topology)
+
+The relay bridge adapter is the component that translates between P2P event log
+entries and server-mode JPA records. It lives in the `mesh` module (which
+evolves into the relay node per §6) because the relay is the topology boundary.
+
+**Module:** `casehub-qhorus-mesh` (existing). The bridge adapter is a new
+component within the existing relay module — not a separate module. It depends
+on both `p2p-core` (for `EventLogEntry`) and `runtime-core` (for the existing
+store SPIs).
+
+**Interface — P2P to server direction:**
+
+When a P2P peer posts an event log entry that the relay receives via gossip:
+1. The relay validates the entry (signature, hash chain, vector clock)
+2. The bridge adapter maps `EventLogEntry` fields to server-mode records:
+   - `EventLogEntry.payload` (MESSAGE domain) → `Message` JPA entity
+   - `EventLogEntry.payload` (COMMITMENT domain) → `Commitment` state transition
+   - `EventLogEntry.agentDid` → resolved to an `instanceId` via the relay's
+     DID-to-instance mapping (maintained at peer join time)
+   - `EventLogEntry.timestamp` (HLC) → `Instant` (the physical component)
+3. Server-mode records are persisted to PostgreSQL via the existing store SPIs
+4. The relay's `tenancyId` is applied to all bridged records (§3 tenancy model)
+
+**Interface — server to P2P direction:**
+
+When a server-mode message or commitment transition occurs on the central node:
+1. The bridge adapter creates an `EventLogEntry` signed with the **relay's own
+   DID** — not the original actor's DID. The relay is a trusted intermediary in
+   hybrid topology; it signs entries on behalf of server-mode actors.
+2. The entry's `payload` encodes the original actor's identity so P2P peers
+   can attribute the action correctly
+3. The entry is injected into the gossip mesh via the relay's transport
+
+**Trust model:** The relay is a trusted third party in hybrid topology. This is
+an explicit and intentional constraint: hybrid topology trades pure P2P trust
+(every entry signed by its author) for interoperability with server mode
+(the relay vouches for server-mode actors). P2P peers that cannot accept
+relay-signed entries should use pure P2P topology instead.
+
+**Consistency guarantees:** The bridge is eventually consistent in both
+directions. P2P → server: the relay processes event log entries as they arrive
+via gossip; there is no transaction boundary spanning the gossip receive and
+the PostgreSQL write. Server → P2P: server-mode transitions are observed via
+`MessageObserver` and bridged to event log entries asynchronously. The bridge
+does not provide cross-boundary atomicity (confirmed in §8 cluster activation
+boundary).
+
+**What is NOT bridged:** Snapshots, vector clocks, and per-agent Merkle chains
+are P2P-internal structures. Only domain-level content (messages, commitment
+transitions, notifications) crosses the bridge. Server-mode records do not
+acquire vector clocks; P2P entries do not acquire sequence IDs. Each side
+retains its native ordering mechanism.
+
 ### Module responsibility boundary (p2p-api vs p2p-core vs api)
 
 | Module | Owns | Does NOT contain |
@@ -646,13 +775,18 @@ as input and produces a replication strategy.
 | **5** | `notification` | Notifications become native Qhorus channels |
 | **6** | `p2p-libp2p` | Mesh spans the internet |
 | **7** | `p2p-git` | Playbooks, case libraries sync via Git |
-| **8** | `p2p-tor` | Anonymous mesh via Tor hidden services |
 
 Each phase is independently useful. Phase 2 delivers a working LAN mesh.
 Phase 3 is the "easy to join" milestone. Phase 6 is the "torrent-like
-internet mesh" milestone. Phase 8 enables anonymous coordination.
+internet mesh" milestone.
 
-Note: phases 1-4, 6-8 are Qhorus-only. Phase 5 (notifications) is a
+Tor/anonymous transport (D13 in decisions.md) is intentionally deferred — the
+SPI architecture supports it without redesign, but pseudonymous identity
+interacts with the commitment lifecycle and attestation system in ways that
+require their own design spec. Filed as a separate future epic, not a phase
+in the foundation.
+
+Note: phases 1-4, 6-7 are Qhorus-only. Phase 5 (notifications) is a
 separate multi-repo slot.
 
 ### Existing data migration policy
@@ -723,7 +857,7 @@ New module: `e2e-p2p`, gated behind `-Pwith-e2e-p2p`, extending the existing
 | Scenario | Setup | Assertion |
 |---|---|---|
 | **Network partition** | N peers across 2 Podman networks, toggle connectivity | After heal, all peers converge to identical Merkle root |
-| **Split brain commitments** | Isolate 2 peers, both transition same commitment | Conflict detected, requester resolves, single terminal state |
+| **Split brain commitments** | Isolate 2 peers: obligor posts DONE on one side, OBLIGATION_FAN_OUT fires EXPIRED on the other | After heal, projection applies type-based precedence (§5) — FULFILLED wins over EXPIRED; single terminal state |
 | **Partial sync** | New peer joins, one seeder throttled/incomplete | Peer detects gaps, fetches from other seeders, full state achieved |
 | **NAT traversal** | Podman network with no direct route, relay bridges | Peer behind NAT reaches mesh via relay |
 | **Byzantine entry** | Custom peer injects unsigned/forged entries | Honest peers reject, don't propagate |
