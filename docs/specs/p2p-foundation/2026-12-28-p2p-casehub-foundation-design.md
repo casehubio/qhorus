@@ -433,7 +433,79 @@ internet mesh" milestone.
 
 ---
 
-## 10. Key Library Dependencies
+## 10. Transport Security — Pluggable Encryption
+
+All P2P traffic is encrypted. The encryption mechanism is pluggable via the
+transport SPI — each transport carries its own encryption:
+
+| Transport | Default encryption | Alternative |
+|---|---|---|
+| JGroups (LAN) | `SYM_ENCRYPT` (shared key, protocol stack layer) | `ASYM_ENCRYPT` |
+| JGroups (cloud) | `SYM_ENCRYPT` or `ASYM_ENCRYPT` | TLS via TCP transport |
+| libp2p (internet) | Noise protocol (built-in) | TLS 1.3 |
+
+Encryption is not optional. The `TransportProvider` SPI includes encryption
+configuration as a required parameter. Peers authenticate via DID key exchange
+before any channel data flows.
+
+---
+
+## 11. Testing Strategy
+
+Comprehensive, multi-layered testing is essential. Distributed systems fail in
+ways that only surface under real network conditions.
+
+### Testing layers
+
+| Layer | What it catches | Tools |
+|---|---|---|
+| **Unit** | CRDT convergence, vector clock ordering, Merkle chain verification, projection correctness | JUnit 5, jqwik (property-based testing) |
+| **Integration** | 2-3 node scenarios with injected faults (latency, packet loss, connection cuts) | Testcontainers + ToxiproxyContainer |
+| **E2E** | Full mesh: partition, split brain, convergence, torrent sync, departure/handoff | Podman multi-container (extends `e2e-cluster` pattern) |
+| **Formal verification** | Commitment lifecycle correctness under partition, linearizability violations | Jepsen or Deterministic Simulation Testing (DST/Tickloom) |
+
+### E2E test scenarios (Podman multi-container)
+
+New module: `e2e-p2p`, gated behind `-Pwith-e2e-p2p`, extending the existing
+`e2e-cluster` pattern (7 test classes, Podman).
+
+| Scenario | Setup | Assertion |
+|---|---|---|
+| **Network partition** | N peers across 2 Podman networks, toggle connectivity | After heal, all peers converge to identical Merkle root |
+| **Split brain commitments** | Isolate 2 peers, both transition same commitment | Conflict detected, requester resolves, single terminal state |
+| **Partial sync** | New peer joins, one seeder throttled/incomplete | Peer detects gaps, fetches from other seeders, full state achieved |
+| **NAT traversal** | Podman network with no direct route, relay bridges | Peer behind NAT reaches mesh via relay |
+| **Byzantine entry** | Custom peer injects unsigned/forged entries | Honest peers reject, don't propagate |
+| **Gossip propagation** | 10+ peers, inject one entry | Entry reaches all peers within bounded rounds |
+| **Torrent sync perf** | 10k+ entry channel, 1-seeder vs 3-seeder | Multi-seeder is measurably faster |
+| **CRDT convergence** | Concurrent writes to LWW/PN-Counter/OR-Set across partition | All CRDTs converge after heal |
+| **Departure handoff** | Kill peer mid-commitment | HANDOFF fires, new obligor takes over |
+| **Encryption verification** | Sniff traffic between peers | No plaintext payloads on the wire |
+| **Clock skew** | Peers with deliberately skewed clocks | Vector clocks maintain causal ordering despite wall-clock divergence |
+
+### Deterministic Simulation Testing (DST)
+
+For the commitment lifecycle state machine, DST is the strongest verification
+approach. Replace network, clock, and scheduling nondeterminism with a
+deterministic simulator. Run millions of iterations with random seeds. A
+concurrency bug that happens once a week becomes "fails every time on seed 42."
+
+FoundationDB pioneered this approach. Martin Fowler documented it (Nov 2026)
+with a Java implementation (Tickloom). jgroups-raft is already Jepsen-verified
+for linearizability — we extend that coverage to the commitment lifecycle.
+
+### Testing modules
+
+| Module | Purpose | Profile gate |
+|---|---|---|
+| `testing` | Existing test utilities (RecordingChannelBackend, etc.) | Always |
+| `e2e-cluster` | Existing Podman E2E for clustered mesh | `-Pwith-e2e-cluster` |
+| `e2e-p2p` | New Podman E2E for P2P mesh scenarios | `-Pwith-e2e-p2p` |
+| `p2p-simulation` | DST harness for commitment lifecycle | `-Pwith-simulation` |
+
+---
+
+## 12. Key Library Dependencies
 
 | Library | Version | Purpose |
 |---|---|---|
