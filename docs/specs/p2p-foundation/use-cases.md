@@ -247,3 +247,95 @@ accountability is enforced by the protocol — not by identity."*
 
 **Tier 4:** *"An immortal collective intelligence — replicated, self-directing,
 and self-healing — that can never be killed because its mind is everywhere."*
+
+**Tier 5:** *"A collective that evolves its own code — proposed, reviewed,
+attested, and deployed through the same speech acts it uses for everything else."*
+
+---
+
+## Tier 5: Self-Evolving Collective
+
+The logical endpoint. The swarm doesn't just coordinate work — it improves
+itself.
+
+CaseHub already has the pieces:
+- **evolution** — code generation and improvement, including self-modification
+- **desiredstate** — defines target state, detects drift, rolls back failures
+- **ops** — deploys new versions across infrastructure
+- **e2e + DST** — validates changes before rollout
+
+Combined with the P2P replicated swarm, the evolution cycle is:
+
+```
+Goals → "I should be better at X"
+  → COMMAND: write improvement (evolution)
+    → COMMAND: test it (e2e, DST)
+      → COMMAND: deploy across swarm (ops, desiredstate)
+        → Attestation: did it work?
+          → CBR case: remember what worked
+            → Goals update → repeat
+```
+
+Every step is a speech act with a commitment. Every mutation is proposed,
+reviewed, attested, and ledger-recorded.
+
+**Governance as safety mechanism:**
+
+Self-evolution without governance is dangerous. The normative framework
+(Qhorus 4-layer accountability) becomes the guardrail:
+
+1. **Illocutionary** — the evolution COMMAND is recorded
+2. **Commitment** — peer attestation required before deployment
+3. **Temporal** — deadlines on review (watchdog enforcement)
+4. **Enforcement** — BLOCKING mode for self-modification (no deploy without
+   quorum attestation, even from anonymous reviewers)
+
+The speech acts that make anonymous coordination trustworthy also make
+self-evolution safe — accountability without identity, applied to the
+swarm's own mutations.
+
+---
+
+## Readiness — Architecture vs Models
+
+The architecture described in Tiers 1-5 is designable and buildable today.
+The models are not ready for all of it.
+
+| Tier | Architecture ready? | Models ready? | Human role |
+|---|---|---|---|
+| **1: Org P2P** | Yes | Yes | Oversight, goal-setting |
+| **2: Cross-org** | Yes | Mostly | Oversight, trust decisions |
+| **3: Anonymous swarm** | Yes (this spec) | Partially — focus and structure drift without human | Human sets goals, reviews output, intervenes on drift |
+| **4: Immortal collective** | Designable | No — LLMs cannot maintain sustained autonomous goal pursuit | Human IS the executive function |
+| **5: Self-evolving** | Designable | No — code evolution without human review produces compounding errors | Human reviews every mutation |
+
+**The honest assessment:** Current LLMs — including frontier models — cannot
+maintain the sustained focus, structural discipline, and error-free autonomous
+operation that Tiers 4-5 require. They drift, lose context, make errors that
+compound, and lack persistent executive function.
+
+**What this means for the design:** Build Tiers 1-3 now. Design Tiers 4-5 so
+the architecture is ready. The human gradually steps back as models improve —
+the protocol is the same at every tier, only the degree of autonomy changes.
+The speech acts, commitments, and governance don't care whether the agent's
+decisions come from a human, a frontier model, or a local model. They enforce
+accountability regardless.
+
+**The right sequence:** Architecture first, models catch up. Not the other
+way round.
+
+---
+
+## The Headlines
+
+**Tier 1-2:** *"Any agent, anywhere, joins the mesh and starts working.
+No server required."*
+
+**Tier 3:** *"A swarm of anonymous agents, coordinating over Tor, where
+accountability is enforced by the protocol — not by identity."*
+
+**Tier 4:** *"An immortal collective intelligence — replicated, self-directing,
+and self-healing — that can never be killed because its mind is everywhere."*
+
+**Tier 5:** *"A collective that evolves its own code — proposed, reviewed,
+attested, and deployed through the same speech acts it uses for everything else."*
