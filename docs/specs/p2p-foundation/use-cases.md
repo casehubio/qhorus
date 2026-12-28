@@ -196,14 +196,30 @@ swarm cannot die unless every node dies simultaneously.
 - **Anonymous (optional)** — over Tor, the swarm is untraceable. The goals
   persist but the nodes are invisible
 
-**The current limitation:**
+**Resource marketplace — end user choice:**
 
-Local models. The LLM reasoning on each node is currently the bottleneck —
-local models are less capable than cloud models. But the architecture
-doesn't care. The speech acts, commitments, and event logs work identically
-whether the reasoning is a 7B local model or a frontier cloud API. As
-local models improve — and they're improving fast — the swarm becomes
-more capable without any architectural change.
+Each mule owner chooses what they contribute. The swarm is a marketplace
+of opt-in resources:
+
+| Resource | What it enables |
+|---|---|
+| CPU/GPU cycles | Task execution, data processing |
+| Storage | Event log persistence — seeders keeping the swarm's memory alive |
+| Local model | Anonymous, free, capability-limited reasoning |
+| Cloud API tokens (Claude, GPT, etc.) | Frontier model reasoning via the mule owner's own credentials |
+| Connector credentials | Slack, email, APIs, databases — hands in the real world |
+
+The routing layer handles this naturally: `role:frontier-reasoning` goes
+to a mule with Claude API access, `role:gpu-inference` to a local GPU,
+`role:slack-automation` to a mule with Slack credentials. The swarm
+optimises for what's available. Nobody's tokens or credentials are shared
+without consent — each mule owner configures their contribution.
+
+This solves the local model limitation immediately. Some mules run local
+models (anonymous, free, limited). Others contribute cloud API tokens
+(powerful, costs money, owner's choice). The swarm routes reasoning to
+the best available resource. As local models improve, the balance shifts
+— but the architecture doesn't change.
 
 **The architectural insight:**
 
