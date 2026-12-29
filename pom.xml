@@ -57,6 +57,7 @@
     <module>p2p-api</module>
     <module>p2p-core</module>
     <module>p2p-jgroups</module>
+    <module>p2p-standalone</module>
     <module>notifications-inmem-core</module>
     <module>notifications-inmem</module>
     <module>notifications-jpa-common</module>
