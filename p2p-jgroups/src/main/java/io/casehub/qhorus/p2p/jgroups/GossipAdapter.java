@@ -6,6 +6,8 @@ import io.casehub.qhorus.p2p.core.log.EventLog;
 import io.casehub.qhorus.p2p.core.log.EventLogEntry;
 import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
 
+import io.casehub.qhorus.p2p.core.serde.P2PSerialization;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -93,22 +95,10 @@ public class GossipAdapter {
     }
 
     private static void writeVectorClock(ObjectOutputStream oos, io.casehub.qhorus.p2p.core.clock.VectorClock clock) throws IOException {
-        var sorted = clock.entries().entrySet().stream()
-                          .sorted(java.util.Map.Entry.comparingByKey())
-                          .toList();
-        oos.writeInt(sorted.size());
-        for (var entry : sorted) {
-            oos.writeUTF(entry.getKey());
-            oos.writeLong(entry.getValue());
-        }
+        P2PSerialization.writeVectorClock(oos, clock);
     }
 
     private static io.casehub.qhorus.p2p.core.clock.VectorClock readVectorClock(ObjectInputStream ois) throws IOException {
-        int size = ois.readInt();
-        var map = new java.util.HashMap<String, Long>();
-        for (int i = 0; i < size; i++) {
-            map.put(ois.readUTF(), ois.readLong());
-        }
-        return io.casehub.qhorus.p2p.core.clock.VectorClock.of(map);
+        return P2PSerialization.readVectorClock(ois);
     }
 }

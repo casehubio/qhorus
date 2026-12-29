@@ -1,69 +1,73 @@
 package io.casehub.qhorus.p2p.core.peer;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 public class PeerLifecycle {
 
     private final String peerId;
     private final DeparturePolicy departurePolicy;
-    private final List<Consumer<PeerLifecycleEvent>> listeners = new ArrayList<>();
-    private volatile PeerState state = PeerState.OFFLINE;
-    private volatile Instant departureStarted;
+    private final List<Consumer<PeerLifecycleEvent>> listeners = new CopyOnWriteArrayList<>();
+    private final AtomicReference<LifecycleState> state =
+            new AtomicReference<>(new LifecycleState(PeerState.OFFLINE, null));
 
     public PeerLifecycle(String peerId, DeparturePolicy departurePolicy) {
         this.peerId = peerId;
         this.departurePolicy = departurePolicy;
     }
 
-    public PeerState state() {
-        return state;
-    }
+    public PeerState state() {return state.get().peerState();}
 
     public String peerId() {
         return peerId;
     }
 
     public void onDiscovered() {
-        if (state == PeerState.OFFLINE) {
-            transition(PeerState.JOINING);
-        }
+        state.getAndUpdate(current ->
+                                   current.peerState() == PeerState.OFFLINE
+                                   ? new LifecycleState(PeerState.JOINING, null)
+                                   : current);
     }
 
     public void onSyncComplete() {
-        if (state == PeerState.JOINING) {
-            transition(PeerState.ACTIVE);
-        }
+        state.getAndUpdate(current ->
+                                   current.peerState() == PeerState.JOINING
+                                   ? new LifecycleState(PeerState.ACTIVE, null)
+                                   : current);
     }
 
     public void onGracefulShutdown() {
-        if (state == PeerState.ACTIVE) {
-            departureStarted = Instant.now();
-            transition(PeerState.DEPARTING);
-        }
+        state.getAndUpdate(current ->
+                                   current.peerState() == PeerState.ACTIVE
+                                   ? new LifecycleState(PeerState.DEPARTING, Instant.now())
+                                   : current);
     }
 
     public void onReconnect() {
-        if (state == PeerState.DEPARTING && isWithinGracePeriod()) {
-            departureStarted = null;
-            transition(PeerState.ACTIVE);
-        }
+        state.getAndUpdate(current -> {
+            if (current.peerState() == PeerState.DEPARTING && isWithinGracePeriod(current)) {
+                return new LifecycleState(PeerState.ACTIVE, null);
+            }
+            return current;
+        });
     }
 
     public void onCommitmentsTransferred() {
-        if (state == PeerState.DEPARTING) {
-            departureStarted = null;
-            transition(PeerState.OFFLINE);
-        }
+        state.getAndUpdate(current ->
+                                   current.peerState() == PeerState.DEPARTING
+                                   ? new LifecycleState(PeerState.OFFLINE, null)
+                                   : current);
     }
 
     public void onHeartbeatTimeout() {
-        if (state == PeerState.ACTIVE) {
-            departureStarted = Instant.now();
-            transition(PeerState.DEPARTING);
+        LifecycleState previous = state.getAndUpdate(current ->
+                                                             current.peerState() == PeerState.ACTIVE
+                                                             ? new LifecycleState(PeerState.DEPARTING, Instant.now())
+                                                             : current);
+        if (previous.peerState() == PeerState.ACTIVE) {
             fireEvent(PeerLifecycleEvent.OBLIGATION_FAN_OUT);
         }
     }
@@ -72,13 +76,9 @@ public class PeerLifecycle {
         listeners.add(listener);
     }
 
-    private boolean isWithinGracePeriod() {
-        if (departureStarted == null) return false;
-        return Instant.now().isBefore(departureStarted.plus(departurePolicy.gracePeriod()));
-    }
-
-    private void transition(PeerState newState) {
-        state = newState;
+    private boolean isWithinGracePeriod(LifecycleState current) {
+        if (current.departureStarted() == null) return false;
+        return Instant.now().isBefore(current.departureStarted().plus(departurePolicy.gracePeriod()));
     }
 
     private void fireEvent(PeerLifecycleEvent event) {

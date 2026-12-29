@@ -5,14 +5,17 @@ import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
 import io.casehub.qhorus.p2p.core.clock.VectorClock;
 import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
 
-import java.nio.ByteBuffer;
+import io.casehub.qhorus.p2p.core.serde.P2PSerialization;
+
 import java.nio.charset.StandardCharsets;
 import java.security.PublicKey;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class EventLog {
 
-    private final Map<String, List<EventLogEntry>> agentChains = new LinkedHashMap<>();
+    private final Map<String, List<EventLogEntry>> agentChains = new ConcurrentHashMap<>();
     private final PeerIdentityProvider identityProvider;
 
     public EventLog(PeerIdentityProvider identityProvider) {
@@ -21,7 +24,7 @@ public class EventLog {
 
     public void append(EventLogEntry entry) {
         verify(entry);
-        agentChains.computeIfAbsent(entry.agentDid(), k -> new ArrayList<>())
+        agentChains.computeIfAbsent(entry.agentDid(), k -> new CopyOnWriteArrayList<>())
                 .add(entry);
     }
 
@@ -39,7 +42,9 @@ public class EventLog {
 
     public List<EventLogEntry> causalOrder() {
         var allEntries = new ArrayList<EventLogEntry>();
-        agentChains.values().forEach(allEntries::addAll);
+        for (List<EventLogEntry> chain : agentChains.values()) {
+            allEntries.addAll(List.copyOf(chain));
+        }
         allEntries.sort((a, b) -> {
             if (a.vectorClock().happensBefore(b.vectorClock())) return -1;
             if (b.vectorClock().happensBefore(a.vectorClock())) return 1;
@@ -51,8 +56,8 @@ public class EventLog {
     }
 
     public List<EventLogEntry> entriesForAgent(String agentDid) {
-        return Collections.unmodifiableList(
-                agentChains.getOrDefault(agentDid, List.of()));
+        List<EventLogEntry> chain = agentChains.get(agentDid);
+        return chain == null ? List.of() : List.copyOf(chain);
     }
 
     private void verify(EventLogEntry entry) {
@@ -95,35 +100,13 @@ public class EventLog {
 
     private static MerkleHash recomputeHash(EventLogEntry entry) {
         byte[] prevBytes = entry.previousHash().bytes();
-        byte[] clockBytes = serializeVectorClock(entry.vectorClock());
+        byte[] clockBytes = P2PSerialization.serializeVectorClock(entry.vectorClock());
         byte[] didBytes = entry.agentDid().getBytes(StandardCharsets.UTF_8);
-        byte[] tsBytes = serializeHlc(entry.timestamp());
+        byte[] tsBytes = P2PSerialization.serializeHlc(entry.timestamp());
         byte[] domainBytes = entry.domain().name().getBytes(StandardCharsets.UTF_8);
         byte[] typeBytes = entry.eventType().getBytes(StandardCharsets.UTF_8);
         byte[] payloadBytes = entry.payload().getBytes(StandardCharsets.UTF_8);
 
         return MerkleHash.of(prevBytes, clockBytes, didBytes, tsBytes, domainBytes, typeBytes, payloadBytes);
-    }
-
-    private static byte[] serializeVectorClock(VectorClock clock) {
-        var entries = clock.entries().entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .toList();
-        int size = entries.stream().mapToInt(e -> 4 + e.getKey().length() + 8).sum();
-        ByteBuffer buf = ByteBuffer.allocate(size);
-        for (var e : entries) {
-            byte[] keyBytes = e.getKey().getBytes(StandardCharsets.UTF_8);
-            buf.putInt(keyBytes.length);
-            buf.put(keyBytes);
-            buf.putLong(e.getValue());
-        }
-        return buf.array();
-    }
-
-    private static byte[] serializeHlc(HybridLogicalClock hlc) {
-        return ByteBuffer.allocate(12)
-                .putLong(hlc.physicalMs())
-                .putInt(hlc.logicalCounter())
-                .array();
     }
 }
