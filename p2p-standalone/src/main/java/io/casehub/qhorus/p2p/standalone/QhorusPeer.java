@@ -6,27 +6,31 @@ import io.casehub.qhorus.p2p.api.identity.PeerIdentityProvider;
 import io.casehub.qhorus.p2p.api.transport.DiscoveryProvider;
 import io.casehub.qhorus.p2p.api.transport.PeerInfo;
 import io.casehub.qhorus.p2p.api.transport.TransportProvider;
+import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
+import io.casehub.qhorus.p2p.core.clock.VectorClock;
 import io.casehub.qhorus.p2p.core.identity.Ed25519Identity;
 import io.casehub.qhorus.p2p.core.log.EventDomain;
 import io.casehub.qhorus.p2p.core.log.EventLog;
 import io.casehub.qhorus.p2p.core.log.EventLogEntry;
-import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
-import io.casehub.qhorus.p2p.core.clock.VectorClock;
 import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
 import io.casehub.qhorus.p2p.core.mesh.ChannelRegistry;
+import io.casehub.qhorus.p2p.core.peer.DeparturePolicy;
 import io.casehub.qhorus.p2p.core.peer.PeerLifecycle;
 import io.casehub.qhorus.p2p.core.peer.PeerState;
+import io.casehub.qhorus.p2p.core.transport.GossipEnvelope;
 import io.casehub.qhorus.p2p.standalone.channel.P2PChannel;
 import io.casehub.qhorus.p2p.standalone.channel.P2PChannelMetadata;
 import io.casehub.qhorus.p2p.standalone.enforcement.P2PProtocolEnforcer;
 import io.casehub.qhorus.p2p.standalone.message.MessagePayload;
+import io.casehub.qhorus.api.spi.ChannelProtocol;
+import io.casehub.qhorus.p2p.api.transport.TransportMessage;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.logging.Logger;
@@ -62,7 +66,7 @@ public class QhorusPeer {
 
     private QhorusPeer(PeerIdentity peerIdentity, TransportProvider transport,
                        DiscoveryProvider discovery, List<String> capabilities,
-                       Map<String, io.casehub.qhorus.api.spi.ChannelProtocol> protocols) {
+                       Map<String, ChannelProtocol> protocols) {
         this.peerIdentity = peerIdentity;
         this.identityProvider = new Ed25519Identity();
         this.transport = transport;
@@ -70,7 +74,7 @@ public class QhorusPeer {
         this.capabilities = List.copyOf(capabilities);
 
         this.lifecycle = new PeerLifecycle(peerIdentity.did(),
-                io.casehub.qhorus.p2p.core.peer.DeparturePolicy.defaults());
+                DeparturePolicy.defaults());
         this.controlLog = new EventLog(identityProvider);
         this.channelRegistry = new ChannelRegistry(controlLog);
         this.enforcer = new P2PProtocolEnforcer(protocols != null ? protocols : Map.of());
@@ -92,20 +96,22 @@ public class QhorusPeer {
         try {
             PeerInfo localPeer = new PeerInfo(peerIdentity.did(), "", 0, capabilities);
 
-            transport.start(localPeer, msg -> {
-                if (broadcaster != null) {
-                    handleIncomingTransport(msg);
-                }
-            });
+            this.broadcaster = (channelId, entry) -> {
+                var envelope = new GossipEnvelope(channelId, entry);
+                transport.broadcast(new TransportMessage(
+                        "GOSSIP_ENVELOPE", envelope.serialize(), entry.agentDid()));
+            };
+
+            transport.start(localPeer, this::handleIncomingTransport);
 
             discovery.start(localPeer,
-                    joined -> lifecycle.onDiscovered(),
-                    left -> {});
+                            joined -> lifecycle.onDiscovered(),
+                            left -> {});
 
             lifecycle.onDiscovered();
 
-            List<PeerInfo> peers = discovery.activePeers();
-            boolean isFounder = peers.isEmpty();
+            List<PeerInfo> peers     = discovery.activePeers();
+            boolean        isFounder = peers.isEmpty();
 
             if (isFounder) {
                 appendControlEntry(EventDomain.METADATA, "MESH_CREATED", peerIdentity.did());
@@ -210,10 +216,10 @@ public class QhorusPeer {
         controlLog.append(entry);
     }
 
-    private void handleIncomingTransport(io.casehub.qhorus.p2p.api.transport.TransportMessage msg) {
+    private void handleIncomingTransport(TransportMessage msg) {
         if (!"GOSSIP_ENVELOPE".equals(msg.type())) return;
         try {
-            var envelope = io.casehub.qhorus.p2p.core.transport.GossipEnvelope.deserialize(msg.payload());
+            var envelope = GossipEnvelope.deserialize(msg.payload());
             EventLog log = channelLogs.get(envelope.channelId());
             if (log != null) {
                 log.append(envelope.entry());
@@ -228,7 +234,7 @@ public class QhorusPeer {
         private TransportProvider transport;
         private DiscoveryProvider discovery;
         private List<String> capabilities = List.of();
-        private Map<String, io.casehub.qhorus.api.spi.ChannelProtocol> protocols;
+        private Map<String, ChannelProtocol> protocols;
 
         private Builder() {}
 
@@ -252,7 +258,7 @@ public class QhorusPeer {
             return this;
         }
 
-        public Builder protocols(Map<String, io.casehub.qhorus.api.spi.ChannelProtocol> protocols) {
+        public Builder protocols(Map<String, ChannelProtocol> protocols) {
             this.protocols = protocols;
             return this;
         }
