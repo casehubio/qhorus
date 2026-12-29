@@ -10,6 +10,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 
 import java.nio.file.Path;
 import java.util.logging.Logger;
@@ -23,7 +24,7 @@ public class QhorusPeerProducer {
     P2PConfig config;
 
     @Produces
-    @ApplicationScoped
+    @Singleton
     public PeerIdentity peerIdentity() {
         if (config.keyFile().isPresent()) {
             try {
@@ -37,10 +38,12 @@ public class QhorusPeerProducer {
 
     @Produces
     @ApplicationScoped
-    public QhorusPeer qhorusPeer(PeerIdentity identity, TransportProvider transport) {
+    public QhorusPeer qhorusPeer(PeerIdentity identity, TransportProvider transport,
+                                  DiscoveryProvider discovery) {
         QhorusPeer peer = QhorusPeer.builder()
                 .identity(identity)
                 .transport(transport)
+                .discovery(discovery)
                 .build();
         peer.start();
         return peer;
