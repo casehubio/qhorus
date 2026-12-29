@@ -56,6 +56,9 @@
     <module>cache</module>
     <module>corpus-llm</module>
     <module>examples</module>
+    <module>p2p-api</module>
+    <module>p2p-core</module>
+    <module>p2p-jgroups</module>
   </modules>
 
   <scm>
