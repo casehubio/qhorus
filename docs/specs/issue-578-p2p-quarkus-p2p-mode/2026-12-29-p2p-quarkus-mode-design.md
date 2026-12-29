@@ -92,6 +92,8 @@ paths and do not interfere.
 | `api` | Add `ChannelTopology` enum, `ChannelDispatchService`, `ChannelLifecycleService`, `ChannelQueryService` interfaces, `ChannelEvent` value type |
 | `runtime-core` | `ServerChannelDispatchService`, `ServerChannelLifecycleService`, `ServerChannelQueryService` — `@DefaultBean` wrappers around existing services |
 | `runtime` | MCP tools and REST endpoints migrate from direct `MessageService`/`ChannelGateway` injection to unified SPIs |
+| `p2p-core` | `ChannelCreatedEvent` gains a `UUID channelId` field. `ChannelRegistry` keyed by UUID alongside name. |
+| `p2p-standalone` | `QhorusPeer` gains `channels()` public accessor for the internal `ChannelRegistry`. `Ed25519Identity` gains `fromKeyFile(Path)` for persistent identity loading. |
 
 ### Dependency graph for `p2p-quarkus`
 
@@ -168,8 +170,8 @@ public interface ChannelDispatchService {
 ```java
 public interface ChannelLifecycleService {
 
-    ChannelRef create(String name, ChannelSemantic semantic,
-                      ChannelTopology topology, ChannelOptions options);
+    ChannelRef findOrCreate(String name, ChannelSemantic semantic,
+                            ChannelTopology topology, ChannelOptions options);
 
     ChannelRef join(String name);
 
@@ -179,7 +181,7 @@ public interface ChannelLifecycleService {
 }
 
 public record ChannelOptions(
-    List<String> allowedWriters,       // ACL — null means open
+    List<String> allowedWriters,       // ACL — null means open (see note below)
     Map<String, String> metadata       // extensible channel metadata
 ) {
     public static ChannelOptions defaults() {
@@ -188,9 +190,30 @@ public record ChannelOptions(
 }
 ```
 
-`create()` takes the topology flag. Server channels get a JPA entity with
-`topology=SERVER`. P2P channels get a ChannelRegistry entry. Both return a
-`ChannelRef` (existing type — UUID + slug).
+**Idempotency:** `findOrCreate()` is idempotent — if the channel exists, it
+returns the existing `ChannelRef`; if not, it creates it. Server channels use
+the existing DB unique constraint. P2P channels use HLC-based conflict
+resolution in the ChannelRegistry (spec §4). Callers never need separate
+"does it exist?" + "create it" logic.
+
+**`join()` and `leave()` semantics by topology:**
+
+| Method | Server topology | P2P topology |
+|--------|----------------|--------------|
+| `join(name)` | Looks up channel by name, returns `ChannelRef` (no membership state change) | Begins torrent-style sync for the channel's event log |
+| `leave(channelId)` | No-op (server channels don't have per-client membership state) | Stops syncing, removes local event log |
+| `close(channelId)` | Archives the channel via `ChannelGateway.closeChannel()` | Posts `CHANNEL_CLOSED` to the mesh control log |
+
+**ACL enforcement by topology:** `allowedWriters` is enforced in server mode
+via the existing `DispatchGate` ACL check. In P2P mode, **ACLs are advisory
+only** — there is no network-layer write gate preventing peers from posting
+entries. The `P2PProtocolEnforcer` checks the ACL locally before dispatch, but
+remote peers may bypass it. Enforced P2P write access control requires
+per-channel encryption (Phase 5+). The spec acknowledges this limitation.
+
+`findOrCreate()` takes the topology flag. Server channels get a JPA entity.
+P2P channels get a ChannelRegistry entry with a generated UUID. Both return
+a `ChannelRef` (UUID + slug).
 
 ### ChannelQueryService
 
@@ -203,16 +226,34 @@ public interface ChannelQueryService {
 
     List<ChannelEvent> history(UUID channelId, int limit);
 
-    List<ChannelRef> listChannels();
+    List<ChannelRef> listChannels(String tenancyId);
 
     CommitmentState commitmentState(UUID channelId, String commitmentId);
 }
 ```
 
+**Tenancy on `listChannels()`:** Server channels are tenant-scoped — the
+`tenancyId` parameter filters JPA results. P2P channels are mesh-scoped
+(the mesh IS the tenant per spec §3), so the P2P impl ignores `tenancyId`
+and returns all P2P channels. The routing wrapper merges both results. This
+follows the `scheduled-service-cross-tenant-stores` protocol — explicit
+`tenancyId` parameter, never `CurrentPrincipal`.
+
 `resolve()` replaces the dual-identity resolution currently in MCP tools.
 It checks both JPA store (server channels) and P2P ChannelRegistry (P2P
-channels). UUID-first parsing, then slug lookup — same logic as the existing
-`resolveChannel()` in `QhorusMcpToolsBase`, but unified across topologies.
+channels). UUID-first parsing, then slug lookup — same dual-identity
+protocol, unified across topologies.
+
+**`subscribe()` vs `MessageObserver`:** `ChannelDispatchService.subscribe()`
+is a lightweight in-process callback for topology-neutral observation. It
+does NOT replace `MessageObserver` (WebSocket, Kafka, Webhook backends),
+which remains the server-mode cross-process observation mechanism via
+`ChannelGateway` fan-out. For server channels, `subscribe()` registers a
+local listener invoked after `MessageService` persistence — it does not
+participate in `ChannelGateway.fanOut()` or delivery tracking. For P2P
+channels, `subscribe()` delegates to `P2PChannel.subscribeMessages()`.
+The two observation mechanisms coexist for server channels; only
+`subscribe()` applies for P2P channels.
 
 ---
 
@@ -279,7 +320,6 @@ SPI interfaces and get the routing impl automatically.
 
 ```java
 @ApplicationScoped
-@IfBuildProperty(name = "casehub.qhorus.p2p.enabled", stringValue = "true")
 public class QhorusPeerProducer {
 
     @Produces @ApplicationScoped
@@ -302,8 +342,23 @@ public class QhorusPeerProducer {
 }
 ```
 
-Conditional on `casehub.qhorus.p2p.enabled=true`. When P2P is disabled, no
-peer bean, no transport, no gossip.
+**Activation model:** Classpath presence IS the activation gate. Including
+`casehub-qhorus-p2p-quarkus` as a dependency means P2P mode is active. There
+is no `@IfBuildProperty` gate on the producer — all P2P beans activate
+together when the module is on the classpath. Apps that don't want P2P mode
+simply don't include the dependency.
+
+The `casehub.qhorus.p2p.enabled` config property is retained in `P2PConfig`
+for runtime feature toggling (e.g., disabling gossip in test profiles), but
+it is NOT a build-time CDI activation gate. When `enabled=false`, the
+`QhorusPeerProducer` creates the peer but does not call `start()` — the bean
+exists but the transport is dormant. This avoids the CDI unsatisfied injection
+failure that would occur if `@IfBuildProperty` excluded the producer while
+routing beans still depended on it.
+
+**Build-time note:** `@IfBuildProperty` is build-time only. Setting config via
+Kubernetes runtime env vars does NOT affect build-time conditions. Classpath
+presence avoids this foot-gun entirely.
 
 ### Transport and Discovery producers
 
@@ -334,42 +389,74 @@ DiscoveryProvider discovery(TransportProvider transport) {
 @Produces @ApplicationScoped
 PeerIdentity identity(P2PConfig config) {
     if (config.identity().keyPath().isPresent()) {
-        return Ed25519Identity.fromKeyFile(config.identity().keyPath().get());
+        return Ed25519Identity.fromKeyFile(Path.of(config.identity().keyPath().get()));
     }
     return Ed25519Identity.generate();
 }
 ```
 
+**Prerequisite:** `Ed25519Identity.fromKeyFile(Path)` must be added to
+`p2p-core` (Phase 4 scope). It loads an Ed25519 key pair from a file,
+constructs a `KeyPair`, and delegates to the existing `fromKeyPair()`.
+The DID is derived from the public key — loading from file recovers the
+same DID, which is the correct persistent identity behavior.
+
 Auto-generates a key pair if no key path is configured. Logs the DID on
 startup for discoverability.
+
+**Discovery producer note:** The `DiscoveryProvider` CDI producer delegates to
+`QhorusPeer.Builder.deriveDiscovery()` to avoid duplicating the transport →
+discovery derivation logic. The CDI producer is a thin wrapper.
 
 ---
 
 ## 7. ChannelTopologyRegistry
 
-In-memory registry that answers "what topology is channel X?"
+In-memory registry that answers "what topology is channel X?" and maps
+UUIDs to channel names for P2P dispatch routing.
 
 ```java
 @ApplicationScoped
 public class ChannelTopologyRegistry {
 
-    private final ConcurrentHashMap<UUID, ChannelTopology> registry =
+    private final ConcurrentHashMap<UUID, ChannelTopology> topologyMap =
+        new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, String> nameMap =
         new ConcurrentHashMap<>();
 
-    public void register(UUID channelId, ChannelTopology topology) {
-        registry.put(channelId, topology);
+    public void register(UUID channelId, String name, ChannelTopology topology) {
+        topologyMap.put(channelId, topology);
+        nameMap.put(channelId, name);
     }
 
     public ChannelTopology topology(UUID channelId) {
-        ChannelTopology t = registry.get(channelId);
+        ChannelTopology t = topologyMap.get(channelId);
         if (t == null) throw new UnknownChannelException(channelId);
         return t;
+    }
+
+    public String channelName(UUID channelId) {
+        String name = nameMap.get(channelId);
+        if (name == null) throw new UnknownChannelException(channelId);
+        return name;
     }
 
     public boolean isP2P(UUID channelId) {
         return topology(channelId) == ChannelTopology.P2P;
     }
 }
+```
+
+**UUID→name mapping:** The registry stores both topology and channel name
+for every channel. P2P dispatch needs the name to route to `QhorusPeer`
+(which uses String channel names internally). Server dispatch needs the
+UUID to route to `MessageService` (which uses UUID channel IDs). Both
+are available from the registry.
+
+**P2P UUID assignment:** `ChannelCreatedEvent` in `p2p-core` gains a
+`UUID channelId` field (Phase 4 prerequisite change). `ChannelRegistry`
+generates a UUID at channel creation and stores it alongside the name.
+This aligns P2P channels with the server-mode UUID convention.
 ```
 
 ### Population at startup
@@ -395,7 +482,7 @@ immediately.
 @ConfigMapping(prefix = "casehub.qhorus.p2p")
 public interface P2PConfig {
 
-    @WithDefault("false")
+    @WithDefault("true")
     boolean enabled();
 
     @WithDefault("jgroups")
@@ -459,25 +546,33 @@ casehub.qhorus.p2p.jgroups.bind-port=7800
 
 ### Health checks
 
-Conditional on `casehub.qhorus.p2p.enabled=true`.
+Active when `p2p-quarkus` is on the classpath (classpath = activation gate).
 
 | Check | Type | Healthy when |
 |-------|------|--------------|
-| `P2PTransportHealth` | Readiness | Transport is connected, at least one peer discovered |
-| `P2PMeshHealth` | Liveness | PeerLifecycle state is ACTIVE, gossip not stalled |
+| `P2PTransportHealth` | Readiness | Peer state is ACTIVE, at least one peer discovered |
+| `P2PMeshHealth` | Readiness | Peer state is ACTIVE, event log has recent entries |
+
+Both are readiness checks, not liveness. A stalled gossip mesh or temporary
+partition is recoverable — restarting the pod (liveness failure) makes it
+worse by losing in-memory state. Readiness stops routing new traffic while
+the mesh recovers.
 
 ```java
 @Readiness
 @ApplicationScoped
-@IfBuildProperty(name = "casehub.qhorus.p2p.enabled", stringValue = "true")
 public class P2PTransportHealth implements HealthCheck {
     @Inject QhorusPeer peer;
+    @Inject DiscoveryProvider discovery;
 
     @Override
     public HealthCheckResponse call() {
+        boolean active = peer.state() == PeerState.ACTIVE;
+        int peerCount = discovery.activePeers().size();
         return HealthCheckResponse.named("p2p-transport")
-            .status(peer.state().lifecycleState() == LifecycleState.ACTIVE)
-            .withData("peers", peer.state().discoveredPeerCount())
+            .status(active && peerCount > 0)
+            .withData("state", peer.state().name())
+            .withData("peers", peerCount)
             .build();
     }
 }
@@ -496,19 +591,28 @@ public class P2PTransportHealth implements HealthCheck {
 
 ## 10. MCP Tool Migration
 
-Existing `QhorusMcpToolsBase` injects `MessageService`, `ChannelService`,
-and `ChannelGateway` directly. Phase 4 migrates to the unified SPIs.
+Existing `@Tool`-annotated MCP classes inject `MessageService`,
+`ChannelService`, and `ChannelGateway` directly. Phase 4 migrates these
+injection points to the unified SPIs. The actual MCP tool class names must
+be identified during implementation (they may be generated or in consuming
+repos like `claudony`).
 
 ### Migration table
 
 | Current | Migrates to |
 |---------|-------------|
 | `MessageService.dispatch(MessageDispatch)` | `ChannelDispatchService.dispatch(...)` |
-| `ChannelService.findOrCreateByName(name, semantic)` | `ChannelLifecycleService.create(name, semantic, topology)` |
+| `ChannelService.findOrCreateByName(name, semantic)` | `ChannelLifecycleService.findOrCreate(name, semantic, topology, options)` |
 | `ChannelService.findByName(name)` | `ChannelQueryService.resolve(name)` |
-| `ChannelGateway.initChannel(id, ref)` | Internal to `ChannelLifecycleService.create()` — no longer called by tools |
+| `ChannelGateway.initChannel(id, ref)` | Internal to `ServerChannelLifecycleService.findOrCreate()` — calls `initChannel()` as part of server channel creation |
 | `resolveChannel(String)` in MCP tools | `ChannelQueryService.resolve(nameOrId)` |
 | `MessageService.list(channelId, ...)` | `ChannelQueryService.history(channelId, limit)` |
+
+**`initChannel()` remains for server internals:** `ChannelGateway.initChannel()`
+is still called by `ServerChannelLifecycleService.findOrCreate()` and by
+non-MCP callers (connector backends, startup recovery). The existing method
+and its call sites are unchanged — only MCP/REST callers migrate to the
+unified SPI.
 
 ### Channel creation in MCP tools
 
