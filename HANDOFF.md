@@ -2,31 +2,27 @@
 
 ## What happened
 
-**Session 1 (2026-12-28):** Designed P2P CaseHub foundation (#570). 13 architectural decisions, 3-round spec review, Plan 1 written (12 tasks, 6 batches).
+**Session 3 (2026-12-29):** Designed and partially implemented P2P Phase 3 (#577) — standalone agent bootstrap. First-principles use case analysis, 14 decisions (D14-D27), standard decision review (2 rounds, all approved), spec written, 6 of 9 implementation tasks complete.
 
-**Session 2 (2026-12-29):** Executed Plan 1 — built the entire P2P foundation. 12 tasks across 6 batches, TDD throughout. 115 tests passing, code reviewed and fixes committed.
+**Key design decisions:** gossip envelope for channel routing (not EventLogEntry change), did:key self-resolution (W3C compliant, base58btc), structured MessagePayload with JCS canonicalization, protocol enforcement in Phase 3 (holistic, not additive), QhorusPeer as parallel API (not ChannelManager adapter).
 
-**Branch:** `issue-577-p2p-standalone` (scaffolded, no implementation yet)
-**Previous branch:** `issue-570-p2p-foundation` (Phases 1-2 complete, landed on main, issue closed)
+**Branch:** `issue-577-p2p-standalone`
+**Previous sessions:** #570 (Phases 1-2 complete, landed on main)
 
-**What was built:**
-- `p2p-api` — SPI interfaces (TransportProvider, DiscoveryProvider, ConsistencyPolicy, PeerIdentityProvider)
-- `p2p-core` — VectorClock, HLC, MerkleHash, EventLog with Ed25519 signing, 4 CRDTs (GSet, LwwRegister, PnCounter, OrSet), MerkleTree sync, ChannelRegistry, CommitmentConflictResolver, PeerLifecycle (101 tests)
-- `p2p-jgroups` — JGroupsTransport, JGroupsDiscovery, GossipAdapter, AntiEntropyProtocol, two-node e2e proof (14 tests)
+**What was built (Tasks 1-6):**
+- Thread-safe EventLog (ConcurrentHashMap) + PeerLifecycle (AtomicReference<LifecycleState>)
+- W3C did:key encoding (base58btc, self-resolving resolvePublicKey)
+- `p2p-standalone` Maven module with MessagePayload (JCS canonical), P2PMessage, GossipEnvelope
+- Channel-aware GossipAdapter (Map<String, EventLog> routing via envelopes)
+- MessageViewProjection + EnhancedCommitmentProjection (event log → API types)
+- P2PProtocolEnforcer (AllowedWritersPolicy, MessageTypePolicy, protocol evaluation)
 
 **Rulings during implementation:**
-- JGroups 5.4.1.Final (plan said 5.5.x — not released)
-- jqwik 1.9.1 added explicitly (not managed by parent POM)
-- BROADCAST semantic mapped to fire-and-forget (plan missed this 6th ChannelSemantic value)
-- LwwRegister tiebreaker extended with value comparison for full commutativity
+- Projections moved from p2p-core to p2p-standalone (Jackson dependency; p2p-core stays framework-neutral)
+- AllowedWritersPolicy logic inlined in P2PProtocolEnforcer (avoids runtime-core CDI dependency)
 
-**Review notes (Phase 3/4 concerns, not blocking):**
-- EventLog uses plain LinkedHashMap — needs synchronization for concurrent access
-- PeerLifecycle listeners/state transitions not atomic — needs CAS or locking
-- Serialization helpers duplicated between EventLogEntry and EventLog — extract shared utility
-- JGroupsTransport DID announce broadcasts on every view change — optimize for churn
-
-**Filed issues:** #577 (Phase 3), #578 (Phase 4), #579 (Phase 6), #580 (Phase 7), #581 (work dep check)
+**Review notes (from wrap review):**
+- EnhancedCommitmentProjection does not guard against state regression (terminal → OPEN). Task 7 should check terminal state before applying updates.
 
 ## Blocked on
 
@@ -34,25 +30,19 @@ Nothing.
 
 ## Next action
 
-1. **Active:** #577 — P2P Phase 3: Standalone agent bootstrap. Branch `issue-577-p2p-standalone` exists, no implementation yet. Needs brainstorming + plan before coding.
-2. Key deliverable: `QhorusPeer.builder()` API — compose transport, discovery, identity, event log without CDI/Quarkus.
-3. Address review notes from Session 2: thread safety in EventLog/PeerLifecycle, extract shared serialization utility.
-4. #571 — PeerIdentityProvider ↔ InstanceActorIdProvider relationship (can be done alongside Phase 3)
-5. Slot 239 runs in parallel for notification migration (Phase 5)
+1. **Continue #577 — Task 7:** P2PChannel — speech-act API, dispatch flow, subscriptions, commitments
+2. **Task 8:** QhorusPeer builder + lifecycle + scheduling + channel management
+3. **Task 9:** Integration test — two-peer standalone mesh E2E
 
 ## References
 
 | Artifact | Path |
 |----------|------|
-| Design spec | `docs/specs/p2p-foundation/2026-12-28-p2p-casehub-foundation-design.md` |
-| Use cases | `docs/specs/p2p-foundation/use-cases.md` |
-| Decisions | `.notes/specs/p2p-foundation/decisions.md` |
+| Design spec | `docs/specs/p2p-standalone/2026-12-29-p2p-standalone-bootstrap-design.md` |
+| Decisions (D14-D27) | `.notes/specs/issue-577-p2p-standalone/decisions.md` |
+| Test strategy | `.notes/specs/issue-577-p2p-standalone/test-strategy.md` |
+| Implementation plan | `.notes/plans/2026-12-29-p2p-standalone-bootstrap.md` |
+| Diary (design) | `docs/blog/2026-12-29-mdp03-the-problems-you-dont-see.md` |
+| Foundation spec | `docs/specs/p2p-foundation/2026-12-28-p2p-casehub-foundation-design.md` |
+| Foundation decisions (D1-D13) | `.notes/specs/p2p-foundation/decisions.md` |
 | Codebase model | `.notes/specs/p2p-foundation/codebase-model.md` |
-| Deferred items | `.notes/specs/p2p-foundation/deferred-items.md` |
-| Plan 1 (complete) | `.notes/plans/2026-12-29-p2p-foundation-plan1.md` |
-| Diary (design) | `docs/blog/2026-12-28-mdp02-the-torrent-that-cant-be-killed.md` |
-| Diary (build) | `docs/blog/2026-12-29-mdp02-115-tests-and-a-mesh.md` |
-| Shared state examples | `.notes/specs/p2p-foundation/shared-state-examples.md` |
-| Notification slot | Slot 239 at `~/claude/casehub/slots/239/` |
-| Platform notification audit | casehubio/platform#1222 |
-| Identity SPI issue | casehubio/qhorus#571 |
