@@ -2,28 +2,40 @@
 
 ## What happened
 
-Designed P2P CaseHub foundation (#570) — decentralized agent coordination backbone. Full brainstorming session: 13 architectural decisions, reviewed spec (3-round Standard review), use cases across 5 tiers, Plan 1 written (12 tasks, 6 batches).
+**Session 1 (2026-12-28):** Designed P2P CaseHub foundation (#570). 13 architectural decisions, 3-round spec review, Plan 1 written (12 tasks, 6 batches).
 
-**Branch:** `issue-570-p2p-foundation`
+**Session 2 (2026-12-29):** Executed Plan 1 — built the entire P2P foundation. 12 tasks across 6 batches, TDD throughout. 115 tests passing, code reviewed and fixes committed.
 
-**Key decisions:**
-- JGroups default transport, pluggable SPI (libp2p alt)
-- Bitcoin-like state replication using existing Merkle ledger + projections
-- Channel semantics ARE CRDTs (APPEND=G-Set, LAST_WRITE=LWW, COLLECT=PN-Counter)
-- Qhorus expands to own notifications (migration in separate Slot 239, 10 repos)
-- Mandatory encryption, per-transport (JGroups SYM_ENCRYPT, libp2p Noise)
-- 8 migration phases, Tor transport as Phase 8
+**Branch:** `issue-570-p2p-foundation` (Phases 1-2 complete, issue closed)
 
-**Filed issues:** #570 (main), #571 (identity SPI relationship), platform#1222 (notification audit)
+**What was built:**
+- `p2p-api` — SPI interfaces (TransportProvider, DiscoveryProvider, ConsistencyPolicy, PeerIdentityProvider)
+- `p2p-core` — VectorClock, HLC, MerkleHash, EventLog with Ed25519 signing, 4 CRDTs (GSet, LwwRegister, PnCounter, OrSet), MerkleTree sync, ChannelRegistry, CommitmentConflictResolver, PeerLifecycle (101 tests)
+- `p2p-jgroups` — JGroupsTransport, JGroupsDiscovery, GossipAdapter, AntiEntropyProtocol, two-node e2e proof (14 tests)
+
+**Rulings during implementation:**
+- JGroups 5.4.1.Final (plan said 5.5.x — not released)
+- jqwik 1.9.1 added explicitly (not managed by parent POM)
+- BROADCAST semantic mapped to fire-and-forget (plan missed this 6th ChannelSemantic value)
+- LwwRegister tiebreaker extended with value comparison for full commutativity
+
+**Review notes (Phase 3/4 concerns, not blocking):**
+- EventLog uses plain LinkedHashMap — needs synchronization for concurrent access
+- PeerLifecycle listeners/state transitions not atomic — needs CAS or locking
+- Serialization helpers duplicated between EventLogEntry and EventLog — extract shared utility
+- JGroupsTransport DID announce broadcasts on every view change — optimize for churn
+
+**Filed issues:** #577 (Phase 3), #578 (Phase 4), #579 (Phase 6), #580 (Phase 7), #581 (work dep check)
 
 ## Blocked on
 
-Nothing — ready to execute Plan 1.
+Nothing.
 
 ## Next action
 
-1. Execute Plan 1: `p2p-api` + `p2p-core` + `p2p-jgroups` (Batch 1 first — Maven modules + value types)
-2. Slot 239 runs in parallel for notification migration
+1. Next in queue: #577 — P2P Phase 3: Standalone agent bootstrap (p2p-standalone)
+2. #571 — PeerIdentityProvider ↔ InstanceActorIdProvider relationship (can be done alongside Phase 3)
+3. Slot 239 runs in parallel for notification migration (Phase 5)
 
 ## References
 
@@ -34,8 +46,9 @@ Nothing — ready to execute Plan 1.
 | Decisions | `.notes/specs/p2p-foundation/decisions.md` |
 | Codebase model | `.notes/specs/p2p-foundation/codebase-model.md` |
 | Deferred items | `.notes/specs/p2p-foundation/deferred-items.md` |
-| Plan 1 | `.notes/plans/2026-12-29-p2p-foundation-plan1.md` |
-| Diary | `docs/blog/2026-12-28-mdp02-the-torrent-that-cant-be-killed.md` |
+| Plan 1 (complete) | `.notes/plans/2026-12-29-p2p-foundation-plan1.md` |
+| Diary (design) | `docs/blog/2026-12-28-mdp02-the-torrent-that-cant-be-killed.md` |
+| Diary (build) | `docs/blog/2026-12-29-mdp02-115-tests-and-a-mesh.md` |
 | Shared state examples | `.notes/specs/p2p-foundation/shared-state-examples.md` |
 | Notification slot | Slot 239 at `~/claude/casehub/slots/239/` |
 | Platform notification audit | casehubio/platform#1222 |
