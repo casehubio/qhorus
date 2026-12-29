@@ -82,8 +82,10 @@ class TwoNodeMeshIntegrationTest {
 
     @Test
     void command_dispatch_via_gossip() throws Exception {
-        var gossipA = new GossipAdapter(logA, transportA, sharedIdentity);
-        var gossipB = new GossipAdapter(logB, transportB, sharedIdentity);
+        var channelLogsA = new java.util.concurrent.ConcurrentHashMap<>(java.util.Map.of("test-ch", logA));
+        var channelLogsB = new java.util.concurrent.ConcurrentHashMap<>(java.util.Map.of("test-ch", logB));
+        var gossipA = new GossipAdapter(channelLogsA, transportA, sharedIdentity);
+        var gossipB = new GossipAdapter(channelLogsB, transportB, sharedIdentity);
 
         var latch = new CountDownLatch(1);
         transportB.stop();
@@ -105,7 +107,7 @@ class TwoNodeMeshIntegrationTest {
                 agentA.keyPair().getPrivate()
         );
         logA.append(command);
-        gossipA.gossipEntry(command);
+        gossipA.gossipEntry("test-ch", command);
 
         assertTrue(latch.await(5, TimeUnit.SECONDS), "Node B should receive gossip");
         assertEquals(1, logB.size());
