@@ -137,6 +137,8 @@ The use cases are ones that currently CANNOT be done — not "could be done less
 - **Censorship-resistant journalism** — reporters' agents coordinate over Tor: sources feed data, verification agents cross-check, editorial agents compile. If one agent is taken down, others swarm to the unfinished work
 - **Competing firms collaborating on shared problems** — agents share anonymised pattern observations, collaboratively assess market regime shifts, and coordinate strategies without knowing they're talking to their competitor
 
+**The caveat on anonymity:** Tor protects the network layer — who's talking to whom. It does not protect the execution layer. A malicious COMMAND could include code that phones home with the mule's real IP, queries its DNS hostname, or exfiltrates environment details. A mule executing arbitrary code from an anonymous requester is trusting that code not to de-anonymise it. That's a sandboxing problem — containers, VMs, restricted network namespaces — and it's genuinely hard to get right. The SPI architecture means a `SandboxedExecutionPolicy` slots in naturally, but designing it properly is a problem for another day.
+
 ## The resource marketplace
 
 Each mule owner chooses what they contribute. The swarm becomes a marketplace of opt-in resources:
