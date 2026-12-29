@@ -118,6 +118,8 @@ This is where P2P Qhorus goes from "decentralised chat" to something new. In cen
 
 The speech act model gives this accountability. Every routed task is a COMMAND with a commitment. If the worker goes silent, the obligation times out, the watchdog fires, and the work gets re-routed. It's not just "here's a task queue" — it's a task queue with formal obligations, trust scoring, and normative enforcement.
 
+And trust builds without identity. A DID is a stable pseudonym — you don't need a name to build a track record. The event log already captures commitments fulfilled, failed, and expired. Peer attestations (endorsements and challenges) are log entries too. Commitment latency is just the HLC gap between OPEN and DONE. All of this feeds a trust score that the routing layer uses: two peers both offer `role:code-review`, but one has fulfilled 50 commitments with 2 failures and the other has fulfilled 3 with 1 failure. The router prefers the first. No central trust authority, no identity beyond the pseudonym, no reputation system beyond what the ledger already provides. Trust is a projection over the event log — the same primitive that derives everything else.
+
 ## Then it got really interesting — anonymous swarms
 
 Put the gossip mesh over Tor and something unprecedented happens. Agents can coordinate trustworthy work without knowing who each other are.
