@@ -1,0 +1,292 @@
+package io.casehub.qhorus.p2p.standalone;
+
+import io.casehub.qhorus.api.channel.ChannelSemantic;
+import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
+import io.casehub.qhorus.p2p.api.identity.PeerIdentityProvider;
+import io.casehub.qhorus.p2p.api.transport.DiscoveryProvider;
+import io.casehub.qhorus.p2p.api.transport.PeerInfo;
+import io.casehub.qhorus.p2p.api.transport.TransportProvider;
+import io.casehub.qhorus.p2p.core.identity.Ed25519Identity;
+import io.casehub.qhorus.p2p.core.log.EventDomain;
+import io.casehub.qhorus.p2p.core.log.EventLog;
+import io.casehub.qhorus.p2p.core.log.EventLogEntry;
+import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
+import io.casehub.qhorus.p2p.core.clock.VectorClock;
+import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
+import io.casehub.qhorus.p2p.core.mesh.ChannelRegistry;
+import io.casehub.qhorus.p2p.core.peer.PeerLifecycle;
+import io.casehub.qhorus.p2p.core.peer.PeerState;
+import io.casehub.qhorus.p2p.standalone.channel.P2PChannel;
+import io.casehub.qhorus.p2p.standalone.channel.P2PChannelMetadata;
+import io.casehub.qhorus.p2p.standalone.enforcement.P2PProtocolEnforcer;
+import io.casehub.qhorus.p2p.standalone.message.MessagePayload;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import java.util.logging.Logger;
+
+/**
+ * Standalone P2P peer — no CDI, no Quarkus, no container.
+ *
+ * <p><b>Security constraint (Phase 3):</b> P2P standalone provides no
+ * payload confidentiality. All peers in a channel receive all gossip
+ * entries including full payload content. Use only in trusted-peer meshes
+ * (known operators). Do not place sensitive payloads in channels with
+ * untrusted peers. Per-channel encryption is planned for Phase 5+.</p>
+ */
+public class QhorusPeer {
+
+    private static final Logger LOG = Logger.getLogger(QhorusPeer.class.getName());
+
+    private final PeerIdentity peerIdentity;
+    private final PeerIdentityProvider identityProvider;
+    private final TransportProvider transport;
+    private final DiscoveryProvider discovery;
+    private final List<String> capabilities;
+
+    private final PeerLifecycle lifecycle;
+    private final EventLog controlLog;
+    private final ChannelRegistry channelRegistry;
+    private final P2PProtocolEnforcer enforcer;
+
+    private final Map<String, EventLog> channelLogs = new ConcurrentHashMap<>();
+    private final Map<String, P2PChannel> channels = new ConcurrentHashMap<>();
+    private BiConsumer<String, EventLogEntry> broadcaster;
+    private ScheduledExecutorService scheduler;
+
+    private QhorusPeer(PeerIdentity peerIdentity, TransportProvider transport,
+                       DiscoveryProvider discovery, List<String> capabilities,
+                       Map<String, io.casehub.qhorus.api.spi.ChannelProtocol> protocols) {
+        this.peerIdentity = peerIdentity;
+        this.identityProvider = new Ed25519Identity();
+        this.transport = transport;
+        this.discovery = discovery;
+        this.capabilities = List.copyOf(capabilities);
+
+        this.lifecycle = new PeerLifecycle(peerIdentity.did(),
+                io.casehub.qhorus.p2p.core.peer.DeparturePolicy.defaults());
+        this.controlLog = new EventLog(identityProvider);
+        this.channelRegistry = new ChannelRegistry(controlLog);
+        this.enforcer = new P2PProtocolEnforcer(protocols != null ? protocols : Map.of());
+    }
+
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    public PeerIdentity identity() {
+        return peerIdentity;
+    }
+
+    public PeerState state() {
+        return lifecycle.state();
+    }
+
+    public void start() {
+        try {
+            PeerInfo localPeer = new PeerInfo(peerIdentity.did(), "", 0, capabilities);
+
+            transport.start(localPeer, msg -> {
+                if (broadcaster != null) {
+                    handleIncomingTransport(msg);
+                }
+            });
+
+            discovery.start(localPeer,
+                    joined -> lifecycle.onDiscovered(),
+                    left -> {});
+
+            lifecycle.onDiscovered();
+
+            List<PeerInfo> peers = discovery.activePeers();
+            boolean isFounder = peers.isEmpty();
+
+            if (isFounder) {
+                appendControlEntry(EventDomain.METADATA, "MESH_CREATED", peerIdentity.did());
+            }
+
+            channelRegistry.replayFrom(controlLog);
+
+            scheduler = Executors.newScheduledThreadPool(2);
+
+            lifecycle.onSyncComplete();
+        } catch (Exception e) {
+            throw new PeerStartupException("Failed to start peer: " + peerIdentity.did(), e);
+        }
+    }
+
+    public void stop() {
+        lifecycle.onGracefulShutdown();
+
+        if (scheduler != null) {
+            scheduler.shutdown();
+            try {
+                if (!scheduler.awaitTermination(5, TimeUnit.SECONDS)) {
+                    scheduler.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                scheduler.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        try {
+            transport.stop();
+        } catch (Exception e) {
+            LOG.warning("Transport stop failed: " + e.getMessage());
+        }
+
+        try {
+            discovery.stop();
+        } catch (Exception e) {
+            LOG.warning("Discovery stop failed: " + e.getMessage());
+        }
+
+        lifecycle.onCommitmentsTransferred();
+    }
+
+    public P2PChannel createChannel(String name, ChannelSemantic semantic) {
+        channelRegistry.createChannel(name, semantic, peerIdentity);
+        P2PChannelMetadata metadata = P2PChannelMetadata.simple(name, semantic);
+        return getOrCreateChannel(name, metadata);
+    }
+
+    public P2PChannel createChannel(String name, P2PChannelMetadata metadata) {
+        channelRegistry.createChannel(name, metadata.semantic(), peerIdentity);
+        return getOrCreateChannel(name, metadata);
+    }
+
+    public P2PChannel join(String name) {
+        var channelEvent = channelRegistry.findByName(name);
+        if (channelEvent.isEmpty()) {
+            throw new ChannelNotFoundException(name);
+        }
+        P2PChannelMetadata metadata = P2PChannelMetadata.simple(name, channelEvent.get().semantic());
+        return getOrCreateChannel(name, metadata);
+    }
+
+    public void leave(String name) {
+        channels.remove(name);
+        channelLogs.remove(name);
+    }
+
+    public boolean isAddressedToMe(MessagePayload payload) {
+        if (payload.target() == null) return false;
+        if (payload.target().equals(peerIdentity.did())) return true;
+        for (String cap : capabilities) {
+            if (payload.target().equals("role:" + cap)) return true;
+        }
+        return false;
+    }
+
+    public List<String> capabilities() {
+        return capabilities;
+    }
+
+    private P2PChannel getOrCreateChannel(String name, P2PChannelMetadata metadata) {
+        return channels.computeIfAbsent(name, n -> {
+            EventLog log = channelLogs.computeIfAbsent(n, k -> new EventLog(identityProvider));
+            return new P2PChannel(n, metadata, log, broadcaster, peerIdentity, enforcer,
+                    () -> capabilities);
+        });
+    }
+
+    private void appendControlEntry(EventDomain domain, String eventType, String payload) {
+        var chain = controlLog.entriesForAgent(peerIdentity.did());
+        MerkleHash prevHash = chain.isEmpty() ? MerkleHash.genesis() : chain.get(chain.size() - 1).hash();
+        long seq = chain.size() + 1;
+        EventLogEntry entry = EventLogEntry.create(prevHash,
+                VectorClock.of(Map.of(peerIdentity.did(), seq)),
+                peerIdentity.did(),
+                HybridLogicalClock.of(System.currentTimeMillis(), 0),
+                domain, eventType, payload,
+                peerIdentity.keyPair().getPrivate());
+        controlLog.append(entry);
+    }
+
+    private void handleIncomingTransport(io.casehub.qhorus.p2p.api.transport.TransportMessage msg) {
+        if (!"GOSSIP_ENVELOPE".equals(msg.type())) return;
+        try {
+            var envelope = io.casehub.qhorus.p2p.core.transport.GossipEnvelope.deserialize(msg.payload());
+            EventLog log = channelLogs.get(envelope.channelId());
+            if (log != null) {
+                log.append(envelope.entry());
+            }
+        } catch (Exception e) {
+            // rejected — invalid envelope, bad signature, broken chain, or un-joined channel
+        }
+    }
+
+    public static final class Builder {
+        private PeerIdentity identity;
+        private TransportProvider transport;
+        private DiscoveryProvider discovery;
+        private List<String> capabilities = List.of();
+        private Map<String, io.casehub.qhorus.api.spi.ChannelProtocol> protocols;
+
+        private Builder() {}
+
+        public Builder identity(PeerIdentity identity) {
+            this.identity = identity;
+            return this;
+        }
+
+        public Builder transport(TransportProvider transport) {
+            this.transport = transport;
+            return this;
+        }
+
+        public Builder discovery(DiscoveryProvider discovery) {
+            this.discovery = discovery;
+            return this;
+        }
+
+        public Builder capabilities(String... capabilities) {
+            this.capabilities = Arrays.asList(capabilities);
+            return this;
+        }
+
+        public Builder protocols(Map<String, io.casehub.qhorus.api.spi.ChannelProtocol> protocols) {
+            this.protocols = protocols;
+            return this;
+        }
+
+        public QhorusPeer build() {
+            if (identity == null) {
+                throw new IllegalArgumentException("PeerIdentity is required");
+            }
+            if (transport == null) {
+                throw new IllegalArgumentException("TransportProvider is required");
+            }
+            if (discovery == null) {
+                discovery = deriveDiscovery(transport);
+            }
+            return new QhorusPeer(identity, transport, discovery, capabilities, protocols);
+        }
+
+        private DiscoveryProvider deriveDiscovery(TransportProvider transport) {
+            try {
+                Class<?> jGroupsTransportClass = Class.forName("io.casehub.qhorus.p2p.jgroups.JGroupsTransport");
+                if (jGroupsTransportClass.isInstance(transport)) {
+                    Class<?> jGroupsDiscoveryClass = Class.forName("io.casehub.qhorus.p2p.jgroups.JGroupsDiscovery");
+                    return (DiscoveryProvider) jGroupsDiscoveryClass
+                            .getConstructor(jGroupsTransportClass)
+                            .newInstance(transport);
+                }
+            } catch (ClassNotFoundException e) {
+                // JGroups not on classpath
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Failed to auto-derive JGroupsDiscovery", e);
+            }
+            throw new IllegalArgumentException(
+                    "No DiscoveryProvider set and cannot auto-derive one for transport type: " +
+                    transport.getClass().getName());
+        }
+    }
+}

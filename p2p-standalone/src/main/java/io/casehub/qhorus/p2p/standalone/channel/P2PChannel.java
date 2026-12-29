@@ -12,7 +12,6 @@ import io.casehub.qhorus.p2p.core.log.EventLog;
 import io.casehub.qhorus.p2p.core.log.EventLogEntry;
 import io.casehub.qhorus.p2p.core.log.EventLogProjection;
 import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
-import io.casehub.qhorus.p2p.jgroups.GossipAdapter;
 import io.casehub.qhorus.p2p.standalone.enforcement.P2PProtocolEnforcer;
 import io.casehub.qhorus.p2p.standalone.enforcement.ProtocolViolationException;
 import io.casehub.qhorus.p2p.standalone.message.MessagePayload;
@@ -25,6 +24,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -33,7 +33,7 @@ public class P2PChannel {
     private final String channelId;
     private final P2PChannelMetadata metadata;
     private final EventLog eventLog;
-    private final GossipAdapter gossipAdapter;
+    private final BiConsumer<String, EventLogEntry> broadcaster;
     private final PeerIdentity peerIdentity;
     private final P2PProtocolEnforcer enforcer;
     private final Supplier<List<String>> capabilitiesSupplier;
@@ -47,12 +47,12 @@ public class P2PChannel {
     private final List<Consumer<P2PMessage>> messageListeners = new CopyOnWriteArrayList<>();
 
     public P2PChannel(String channelId, P2PChannelMetadata metadata, EventLog eventLog,
-                      GossipAdapter gossipAdapter, PeerIdentity peerIdentity,
+                      BiConsumer<String, EventLogEntry> broadcaster, PeerIdentity peerIdentity,
                       P2PProtocolEnforcer enforcer, Supplier<List<String>> capabilitiesSupplier) {
         this.channelId = channelId;
         this.metadata = metadata;
         this.eventLog = eventLog;
-        this.gossipAdapter = gossipAdapter;
+        this.broadcaster = broadcaster;
         this.peerIdentity = peerIdentity;
         this.enforcer = enforcer;
         this.capabilitiesSupplier = capabilitiesSupplier;
@@ -214,8 +214,8 @@ public class P2PChannel {
     }
 
     private void gossip(EventLogEntry entry) {
-        if (gossipAdapter != null) {
-            gossipAdapter.gossipEntry(channelId, entry);
+        if (broadcaster != null) {
+            broadcaster.accept(channelId, entry);
         }
     }
 
