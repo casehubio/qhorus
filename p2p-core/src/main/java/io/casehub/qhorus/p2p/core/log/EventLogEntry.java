@@ -6,7 +6,10 @@ import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.*;
+import java.security.GeneralSecurityException;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.Signature;
 
 public record EventLogEntry(
         MerkleHash hash,
@@ -19,6 +22,15 @@ public record EventLogEntry(
         String eventType,
         String payload
 ) {
+    public EventLogEntry {
+        signature = signature.clone();
+    }
+
+    @Override
+    public byte[] signature() {
+        return signature.clone();
+    }
+
 
     public static EventLogEntry create(
             MerkleHash previousHash,

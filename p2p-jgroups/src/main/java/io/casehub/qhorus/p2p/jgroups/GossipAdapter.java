@@ -93,9 +93,11 @@ public class GossipAdapter {
     }
 
     private static void writeVectorClock(ObjectOutputStream oos, io.casehub.qhorus.p2p.core.clock.VectorClock clock) throws IOException {
-        var entries = clock.entries();
-        oos.writeInt(entries.size());
-        for (var entry : entries.entrySet()) {
+        var sorted = clock.entries().entrySet().stream()
+                          .sorted(java.util.Map.Entry.comparingByKey())
+                          .toList();
+        oos.writeInt(sorted.size());
+        for (var entry : sorted) {
             oos.writeUTF(entry.getKey());
             oos.writeLong(entry.getValue());
         }
