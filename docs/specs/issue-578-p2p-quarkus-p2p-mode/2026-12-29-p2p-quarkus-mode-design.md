@@ -169,13 +169,22 @@ public interface ChannelDispatchService {
 public interface ChannelLifecycleService {
 
     ChannelRef create(String name, ChannelSemantic semantic,
-                      ChannelTopology topology);
+                      ChannelTopology topology, ChannelOptions options);
 
     ChannelRef join(String name);
 
     void leave(UUID channelId);
 
     void close(UUID channelId);
+}
+
+public record ChannelOptions(
+    List<String> allowedWriters,       // ACL — null means open
+    Map<String, String> metadata       // extensible channel metadata
+) {
+    public static ChannelOptions defaults() {
+        return new ChannelOptions(null, Map.of());
+    }
 }
 ```
 
