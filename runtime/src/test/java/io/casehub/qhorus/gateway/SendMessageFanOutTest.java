@@ -60,6 +60,9 @@ class SendMessageFanOutTest {
     @Inject
     ChannelGateway gateway;
 
+    @Inject
+    io.casehub.qhorus.api.gateway.AgentChannelBackend injectedAgentBackend;
+
     @BeforeEach
     @Transactional
     void setUp() {
@@ -102,7 +105,7 @@ class SendMessageFanOutTest {
                 .filter(c -> "fanout-1".equals(c.name())).findFirst().orElseThrow();
         var backends = gateway.listBackends(ch.channelId());
         assertEquals(1, backends.size());
-        assertEquals("qhorus-internal", backends.get(0).backendId());
+        assertEquals(injectedAgentBackend.backendId(), backends.get(0).backendId());
     }
 
     @Test
@@ -138,6 +141,6 @@ class SendMessageFanOutTest {
 
         var backends = gateway.listBackends(ch.channelId());
         assertEquals(1, backends.size());
-        assertEquals("qhorus-internal", backends.get(0).backendId());
+        assertEquals(injectedAgentBackend.backendId(), backends.get(0).backendId());
     }
 }
