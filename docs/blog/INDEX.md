@@ -15,3 +15,4 @@
 | [2026-12-29-mdp01-notifications-come-home.md](2026-12-29-mdp01-notifications-come-home.md) | 2026-12-29 | Full extraction of notification/subscription/delivery infrastructure from platform to qhorus — 82 API types, 33 modules, all 10 repos updated |
 | [2026-12-29-mdp02-the-compiler-finds-the-edges.md](2026-12-29-mdp02-the-compiler-finds-the-edges.md) | 2026-12-29 | Running mvn verify after the notification migration uncovered circular dependencies, stale package declarations, and CDI wiring gaps invisible to -DskipTests |
 | [2026-12-29-mdp04-same-channel-different-universe.md](2026-12-29-mdp04-same-channel-different-universe.md) | 2026-12-29 | Phase 4 design — unified dispatch SPI bridges server-mode and P2P channels behind one API |
+| [2026-12-29-mdp05-the-routing-trick.md](2026-12-29-mdp05-the-routing-trick.md) | 2026-12-29 | Phase 4 implementation — dual-mode dispatch via per-channel topology routing, CDI override chain, three decomposed SPIs |
