@@ -192,7 +192,7 @@ Each entry is:
 │ agentDid: did:key:z6Mk...                  │
 │ timestamp: HLC (Hybrid Logical Clock)       │
 │ domain: MESSAGE | COMMITMENT | NOTIFICATION │
-│         | TASK | DATA                       │
+│         | TASK | DATA | METADATA            │
 │ eventType: for MESSAGE domain:              │
 │   QUERY | COMMAND | RESPONSE | STATUS |     │
 │   DECLINE | HANDOFF | DONE | FAILURE |      │
@@ -300,6 +300,51 @@ A joining peer requests snapshots from multiple peers and verifies them:
 4. **Fallback:** If snapshot verification fails (too few attestors, root
    mismatch, chain discontinuity), the peer falls back to full replay from
    genesis. This is slow but always correct.
+
+### Channel creation and discovery in P2P mode
+
+In server mode, `ChannelService.findOrCreateByName()` uses a DB unique
+constraint on channel name + tenancyId for concurrent create serialization.
+In P2P mode, there is no database. Channels are created and discovered via
+the event log itself.
+
+**Channel registry:** Every mesh has a well-known **mesh control log** — a
+special APPEND event log that all peers replicate. This control log records
+mesh-wide metadata events including channel creation, channel configuration
+changes, and peer membership announcements.
+
+**Channel creation protocol:**
+
+1. `peer.createChannel("project-alpha", APPEND)` posts a `CHANNEL_CREATED`
+   event to the mesh control log, containing: channel name, channel semantic,
+   creator DID, creation HLC timestamp, and a unique channel ID (UUID).
+2. The event propagates via gossip. All peers that receive it begin accepting
+   entries for that channel ID.
+
+**Concurrent create resolution:** If two peers simultaneously create a channel
+with the same name but different semantics, two `CHANNEL_CREATED` events exist
+in the control log with no causal ordering (concurrent). Resolution rule:
+**first-wins by HLC** — the event with the lower HLC timestamp is authoritative.
+The channel adopts that event's semantic and channel ID. The losing event is
+ignored (the channel already exists). This is safe because no domain entries
+can exist for the channel yet — the winning `CHANNEL_CREATED` event must be
+gossiped to a peer before that peer can post entries to the channel.
+
+If both create events have the same semantic, the concurrent create is
+harmless — both are functionally equivalent. The lower-HLC-timestamp event
+is canonical for the channel ID.
+
+**Channel discovery (`peer.join`):** `peer.join("project-alpha")` queries the
+local control log projection for a channel with that name. If found, the peer
+begins torrent-style sync for that channel's event log. If not found, the peer
+waits for gossip to deliver a matching `CHANNEL_CREATED` event (with a
+configurable timeout).
+
+**EventLogEntry domain:** The `CHANNEL_CREATED` event uses a new domain value
+in the mesh control log. The five-domain taxonomy (MESSAGE, COMMITMENT,
+NOTIFICATION, TASK, DATA) applies to channel-scoped event logs. The mesh
+control log uses METADATA as its domain — a sixth domain value that exists
+only in the control log and is not used in channel-scoped logs.
 
 ### Ledger sync strategies (pluggable via LedgerSyncStrategy)
 
@@ -535,8 +580,27 @@ collection).
 ### Routing in P2P
 
 Agents register capabilities on joining the mesh. The existing `RoutingBridge`
-resolves `role:X` targets to peers via `AgentSelector`. Trust scores gate
-routing — unreliable peers stop receiving work.
+resolves `role:X` targets to peers via `AgentSelector`.
+
+**Trust-gated routing by topology:**
+
+| Topology | Trust scoring | Mechanism |
+|---|---|---|
+| **Server mode** | Yes — `DefaultObligorTrustPolicy` delegates to `TrustGateService` (casehub-ledger) | `minObligorTrust` config threshold checked against ledger trust scores |
+| **Hybrid** | Yes — via central node's casehub-ledger; relay bridges trust scores to P2P peers as `LAST_WRITE` channel per agent | P2P peers cache trust scores from the relay-replicated trust channel |
+| **Pure P2P** | No — `ObligorTrustPolicy` defaults to permit-all (`minObligorTrust = 0.0`) | Routing is capability-matched only; casehub-ledger is not on the P2P classpath |
+
+In pure P2P mode, `DefaultObligorTrustPolicy` is not instantiated (it requires
+`TrustGateService` from casehub-ledger, which is not a P2P dependency). The
+`p2p-standalone` module provides a `PermitAllObligorTrustPolicy` as the default
+`ObligorTrustPolicy` SPI implementation. This is equivalent to
+`minObligorTrust = 0.0` — all COMMAND dispatch is permitted regardless of
+obligor trust score.
+
+P2P-native trust scoring (without casehub-ledger) is a future capability.
+The projection already derives commitment outcomes from the event log;
+computing trust scores from those outcomes is a natural extension but is not
+in scope for the foundation spec.
 
 ```java
 QhorusPeer worker = QhorusPeer.builder()
@@ -732,6 +796,29 @@ the PostgreSQL write. Server → P2P: server-mode transitions are observed via
 `MessageObserver` and bridged to event log entries asynchronously. The bridge
 does not provide cross-boundary atomicity (confirmed in §8 cluster activation
 boundary).
+
+**Relay-signed entries and obligor identity validation:** The commitment
+projection must handle entries where `agentDid` is a relay DID, not the
+original actor. The projection uses a **relay-aware identity resolution**
+strategy:
+
+When the projection encounters an event from a known relay DID, it extracts
+`payload.originalActorId` for obligor validation instead of using `agentDid`.
+This is option (a) from the reviewer's analysis — the projection is relay-aware.
+
+In practice: when the relay bridges a server-mode DONE from agent B, it creates
+an `EventLogEntry` with `agentDid = relay-did` and
+`payload.originalActorId = agent-B-instance-id`. The commitment projection
+checks `payload.originalActorId` against the commitment's obligor, not
+`agentDid`. The relay DID is registered as a known relay during peer join
+(relays identify themselves with a `RELAY` capability flag).
+
+This approach is chosen over option (b) (mapping the actor DID into the
+commitment record) because it preserves the commitment's obligor identity
+faithfully — the obligor is still the agent that accepted the work, not the
+relay. Option (c) (trust-the-relay, skip validation) is rejected because it
+would silently accept a relay posting DONE on behalf of an agent that never
+accepted the commitment — a correctness regression.
 
 **What is NOT bridged:** Snapshots, vector clocks, and per-agent Merkle chains
 are P2P-internal structures. Only domain-level content (messages, commitment
