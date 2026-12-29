@@ -30,34 +30,13 @@ Signed Merkle-chained ledger  →  Projection (fold)  →  Derived state
 
 In a P2P world, the event log IS the shared state. Peers replicate it via gossip. Current state is computed by folding over it. That's the Bitcoin model — state isn't stored centrally, it's derived from the chain. And we already had the chain, the signing, and the fold. The missing piece was the gossip transport.
 
-<svg viewBox="0 0 700 200" xmlns="http://www.w3.org/2000/svg" style="max-width:700px;font-family:system-ui,sans-serif">
-  <defs>
-    <marker id="arr" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#374151"/></marker>
-  </defs>
-  <rect x="10" y="60" width="180" height="80" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="100" y="92" text-anchor="middle" font-size="13" font-weight="600" fill="#1e40af">Event Log</text>
-  <text x="100" y="112" text-anchor="middle" font-size="11" fill="#3b82f6">Signed, Merkle-chained</text>
-  <text x="100" y="128" text-anchor="middle" font-size="11" fill="#3b82f6">Gossip-replicated</text>
-  <line x1="195" y1="100" x2="255" y2="100" stroke="#374151" stroke-width="1.5" marker-end="url(#arr)"/>
-  <rect x="260" y="60" width="180" height="80" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/>
-  <text x="350" y="92" text-anchor="middle" font-size="13" font-weight="600" fill="#92400e">Projection</text>
-  <text x="350" y="112" text-anchor="middle" font-size="11" fill="#b45309">identity() + apply()</text>
-  <text x="350" y="128" text-anchor="middle" font-size="11" fill="#b45309">Left-fold over entries</text>
-  <line x1="445" y1="100" x2="505" y2="100" stroke="#374151" stroke-width="1.5" marker-end="url(#arr)"/>
-  <rect x="510" y="60" width="180" height="80" rx="8" fill="#d1fae5" stroke="#10b981" stroke-width="1.5"/>
-  <text x="600" y="92" text-anchor="middle" font-size="13" font-weight="600" fill="#065f46">Derived State</text>
-  <text x="600" y="112" text-anchor="middle" font-size="11" fill="#059669">Channels, commitments</text>
-  <text x="600" y="128" text-anchor="middle" font-size="11" fill="#059669">CRDTs, membership</text>
-  <text x="100" y="40" text-anchor="middle" font-size="10" fill="#6b7280">Already built:</text>
-  <text x="100" y="52" text-anchor="middle" font-size="10" fill="#6b7280">MessageLedgerEntry</text>
-  <text x="350" y="40" text-anchor="middle" font-size="10" fill="#6b7280">Already built:</text>
-  <text x="350" y="52" text-anchor="middle" font-size="10" fill="#6b7280">ChannelProjection&lt;S&gt;</text>
-  <text x="600" y="40" text-anchor="middle" font-size="10" fill="#6b7280">Already built:</text>
-  <text x="600" y="52" text-anchor="middle" font-size="10" fill="#6b7280">Channel + Commitment state</text>
-  <text x="350" y="175" text-anchor="middle" font-size="12" font-style="italic" fill="#6b7280">New: gossip transport replaces PostgreSQL LISTEN/NOTIFY</text>
-</svg>
+![State derivation: Event Log → Projection → Derived State](images/p2p-state-derivation.svg)
 
-The sync protocol writes itself from these primitives. A joining peer announces "I want channel X." Peers respond with per-agent Merkle root hashes. Divergence is found via tree traversal in O(log n). Missing entries download from multiple peers in parallel — like BitTorrent chunk downloading. Each entry is independently verifiable (hash + signature), so it doesn't matter who you fetch from.
+The sync protocol writes itself from these primitives:
+
+![Torrent-style sync — joining a channel](images/p2p-torrent-sync.svg)
+
+A joining peer announces "I want channel X." Peers respond with per-agent Merkle root hashes. Divergence is found via tree traversal in O(log n). Missing entries download from multiple peers in parallel — like BitTorrent chunk downloading. Each entry is independently verifiable (hash + signature), so it doesn't matter who you fetch from.
 
 ## Channel semantics are CRDTs
 
@@ -87,6 +66,8 @@ This was the unification moment in the session. We asked fsitrading and devtown 
 
 Every single row mapped to an existing Qhorus channel semantic. `APPEND` is a grow-only set. `LAST_WRITE` is a last-writer-wins register. `COLLECT` is a convergent accumulator. The channel semantic IS the replication policy — no separate "CRDT layer" vs "ledger layer," no ambiguous boundary. The channel creator picks a semantic and that determines how the P2P layer replicates it.
 
+![Channel semantic → CRDT replication mapping](images/p2p-semantic-crdt-mapping.svg)
+
 The one exception was devtown's merge queue (LSeq/RGA — an ordered sequence CRDT). That maps to a projection over `APPEND`: log the insert/remove/reorder events, project to current order. The CRDT merge logic lives in the projection, not the channel.
 
 ## JGroups — boring technology that works
@@ -96,6 +77,8 @@ We searched for what's current in Java P2P. JGroups 5.5.x is still the strongest
 jgroups-raft (2.0.0-Beta1, Jepsen-verified for linearizability) gives us consensus when channels need it. jvm-libp2p (1.4.1, Kotlin, actively maintained but no production deployments) handles internet-wide reach with Kademlia DHT, GossipSub, and NAT traversal.
 
 The architecture is fully SPI-pluggable:
+
+![Pluggable SPI stack — transport, discovery, replication, identity](images/p2p-spi-stack.svg)
 
 | SPI | Default | Alternatives |
 |---|---|---|
@@ -143,31 +126,7 @@ This is a contradiction every other system resolves by picking one side. Anonymo
 
 Speech acts bridge the two. A COMMAND creates a commitment. The commitment lifecycle tracks fulfilment. Attestations build trust scores. All without identity. Trust is earned through delivery, not asserted through credentials.
 
-<svg viewBox="0 0 700 300" xmlns="http://www.w3.org/2000/svg" style="max-width:700px;font-family:system-ui,sans-serif">
-  <defs>
-    <marker id="arr2" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#374151"/></marker>
-  </defs>
-  <text x="350" y="25" text-anchor="middle" font-size="14" font-weight="700" fill="#374151">Anonymous Accountable Coordination</text>
-  <rect x="40" y="50" width="200" height="60" rx="8" fill="#fecaca" stroke="#ef4444" stroke-width="1.5"/>
-  <text x="140" y="78" text-anchor="middle" font-size="12" font-weight="600" fill="#991b1b">Problem appears</text>
-  <text x="140" y="94" text-anchor="middle" font-size="11" fill="#b91c1c">COMMAND on mesh</text>
-  <line x1="245" y1="80" x2="285" y2="80" stroke="#374151" stroke-width="1.5" marker-end="url(#arr2)"/>
-  <rect x="290" y="40" width="200" height="80" rx="8" fill="#e0e7ff" stroke="#6366f1" stroke-width="1.5"/>
-  <text x="390" y="68" text-anchor="middle" font-size="12" font-weight="600" fill="#3730a3">Mules discover it</text>
-  <text x="390" y="84" text-anchor="middle" font-size="11" fill="#4f46e5">Capability routing</text>
-  <text x="390" y="100" text-anchor="middle" font-size="11" fill="#4f46e5">PROPOSE → commitment</text>
-  <line x1="390" y1="125" x2="390" y2="155" stroke="#374151" stroke-width="1.5" marker-end="url(#arr2)"/>
-  <rect x="250" y="160" width="280" height="60" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/>
-  <text x="390" y="188" text-anchor="middle" font-size="12" font-weight="600" fill="#92400e">Work flows, sub-tasks HANDOFF</text>
-  <text x="390" y="204" text-anchor="middle" font-size="11" fill="#b45309">More mules swarm to sub-work</text>
-  <line x1="390" y1="225" x2="390" y2="255" stroke="#374151" stroke-width="1.5" marker-end="url(#arr2)"/>
-  <rect x="250" y="260" width="280" height="40" rx="8" fill="#d1fae5" stroke="#10b981" stroke-width="1.5"/>
-  <text x="390" y="285" text-anchor="middle" font-size="12" font-weight="600" fill="#065f46">DONE → attestation → trust scores update → swarm disperses</text>
-  <text x="60" y="150" font-size="10" fill="#6b7280">Nobody knows who</text>
-  <text x="60" y="164" font-size="10" fill="#6b7280">anyone is. Everyone</text>
-  <text x="60" y="178" font-size="10" fill="#6b7280">knows whether they</text>
-  <text x="60" y="192" font-size="10" fill="#6b7280">deliver.</text>
-</svg>
+![Anonymous accountable coordination — problem → mules → work → attestation → disperse](images/p2p-anonymous-swarm.svg)
 
 The use cases are ones that currently CANNOT be done — not "could be done less efficiently" but are genuinely impossible without both anonymity and accountability:
 
@@ -205,6 +164,12 @@ Each neocortex component maps to a channel semantic:
 | Needs satisfaction | Aggregate fulfilment | COLLECT |
 
 Combined with connectors (Slack, email, APIs, databases) and the evolution capability (CaseHub can write and improve software, including itself), the logical endpoint is a self-evolving, immortal collective intelligence. The swarm's governance layer — the same 4-layer normative framework that handles compliance reporting — becomes the safety mechanism: every self-modification is proposed, reviewed, attested, and ledger-recorded. Even from anonymous reviewers.
+
+## Five tiers, one protocol
+
+The spec landed at five deployment tiers, each building on the last:
+
+![Five tiers — same protocol, increasing autonomy](images/p2p-five-tiers.svg)
 
 ## The honest assessment
 
