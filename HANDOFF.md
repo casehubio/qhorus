@@ -2,12 +2,15 @@
 
 ## What happened
 
-**Session 4 (2026-12-29):** Implemented Tasks 1-10 of the Phase 4 plan (#578) — the full unified dispatch SPI, server wrappers, P2P implementations, topology registry, routing wrappers, and CDI producers. All 10 tasks have unit tests passing.
+**Session 5 (2026-12-29):** Completed three issues across three branches.
 
-**Key implementation:** Three decomposed SPI interfaces (`ChannelDispatchService`, `ChannelLifecycleService`, `ChannelQueryService`) with server `@DefaultBean` implementations, P2P implementations bridging to `QhorusPeer`/`P2PChannel`, routing wrappers (`@Alternative @Priority(1)`) that delegate by `ChannelTopologyRegistry`, and CDI producers for `QhorusPeer` lifecycle.
+**#578 — P2P Phase 4 (Tasks 11-14):** Health checks (`P2PTransportHealth`, `P2PMeshHealth`), Micrometer metrics (`P2PMetrics`), dual-mode `@QuarkusTest` integration test with CDI stubs, REST channel creation routing via unified SPI (`CreateChannelRequest.topology`), and `DefaultDispatchServiceProducers` for unqualified `@DefaultBean` forwarding. Fixed `QhorusPeerProducer` to use `@Singleton` for `PeerIdentity` (record can't be proxied) and accept `DiscoveryProvider` parameter. Added `quarkus-micrometer` dependency. Phase 4 is complete.
 
-**Branch:** `issue-578-p2p-quarkus-p2p-mode`
-**Previous sessions:** #570 (Phases 1-2), #577 (Phase 3), design session (Phase 4 spec)
+**#571 — PeerIdentityProvider ↔ InstanceActorIdProvider bridge:** `PeerIdentityActorIdProvider` maps `did:key:` DIDs to `p2p:<suffix>` actorIds for ledger entries. Optional `P2PActorIdMapping` SPI for custom persona mapping. Non-DID instanceIds pass through unchanged.
+
+**#581 — Dependency direction verification:** Confirmed `casehub-work` → `qhorus-api` is unidirectional. Task event log replication is safe — no circular dependency.
+
+**Previous sessions:** #570 (Phases 1-2), #577 (Phase 3), Session 4 (Phase 4 Tasks 1-10)
 
 ## Blocked on
 
@@ -15,19 +18,18 @@ Nothing.
 
 ## Next action
 
-1. **Continue #578 — Task 11:** Health checks (P2PTransportHealth, P2PMeshHealth) and metrics (P2PMetrics)
-2. **Task 12:** Dual-mode integration test — `@QuarkusTest` with both topologies
-3. **Task 13:** MCP tool and REST endpoint migration to unified SPIs
-4. **Task 14:** System verification (`mvn verify`)
+1. **#580 — P2P Phase 7: Git-backed ledger sync (L/High)** — next in queue, needs brainstorming and design
+2. **#579 — P2P Phase 6: Internet-wide mesh via libp2p (XL/High)**
+3. **#584 — P2P Phase 8: Tor/pseudonymous transport (L/High)**
 
 ## References
 
 | Artifact | Path |
 |----------|------|
-| Design spec | `docs/specs/issue-578-p2p-quarkus-p2p-mode/2026-12-29-p2p-quarkus-mode-design.md` |
-| Implementation plan | `.notes/plans/2026-12-29-p2p-quarkus-mode.md` |
-| Work notes | `.notes/queue/issue-578-p2p-quarkus-p2p-mode/WORK-NOTES.md` |
-| Diary (design) | `docs/blog/2026-12-29-mdp04-same-channel-different-universe.md` |
-| Diary (implementation) | `docs/blog/2026-12-29-mdp05-the-routing-trick.md` |
-| Decisions (D1-D8) | `.notes/specs/issue-578-p2p-quarkus-p2p-mode/decisions.md` |
-| Test strategy | `.notes/specs/issue-578-p2p-quarkus-p2p-mode/test-strategy.md` |
+| Phase 4 design spec | `docs/specs/issue-578-p2p-quarkus-p2p-mode/2026-12-29-p2p-quarkus-mode-design.md` |
+| Phase 4 plan | `.notes/plans/2026-12-29-p2p-quarkus-mode.md` |
+| Identity bridge spec | `docs/specs/issue-571-peeridentity-instanceactorid/2026-12-29-peeridentity-actorid-bridge-design.md` |
+| Dependency verification | `docs/specs/issue-581-work-dependency-direction/2026-12-29-work-dependency-verification.md` |
+| Diary (this session) | `docs/blog/2026-12-29-mdp06-the-defaultbean-gap.md` |
+| Diary (Phase 4 design) | `docs/blog/2026-12-29-mdp04-same-channel-different-universe.md` |
+| Diary (Phase 4 routing) | `docs/blog/2026-12-29-mdp05-the-routing-trick.md` |
