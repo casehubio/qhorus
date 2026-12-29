@@ -1,18 +1,15 @@
 package io.casehub.qhorus.p2p.core.mesh;
 
 import io.casehub.qhorus.api.channel.ChannelSemantic;
-import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
-import io.casehub.qhorus.p2p.core.clock.VectorClock;
-import io.casehub.qhorus.p2p.core.identity.Ed25519Identity;
-import io.casehub.qhorus.p2p.core.log.*;
-import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
+import io.casehub.qhorus.p2p.core.identity.Ed25519Identity;
+import io.casehub.qhorus.p2p.core.log.EventLog;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.Map;
-
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ChannelRegistryTest {
 
@@ -81,4 +78,24 @@ class ChannelRegistryTest {
         var all = registry.allChannels();
         assertEquals(2, all.size());
     }
+
+    @Test
+    void channel_created_event_has_non_null_uuid() {
+        var registry = new ChannelRegistry(controlLog);
+        registry.createChannel("test-ch", ChannelSemantic.APPEND, agentA);
+        var event = registry.findByName("test-ch").orElseThrow();
+        assertNotNull(event.channelId());
+    }
+
+    @Test
+    void find_by_id_returns_correct_channel() {
+        var registry = new ChannelRegistry(controlLog);
+        registry.createChannel("test-ch", ChannelSemantic.APPEND, agentA);
+        var event = registry.findByName("test-ch").orElseThrow();
+        var found = registry.findById(event.channelId());
+        assertTrue(found.isPresent());
+        assertEquals("test-ch", found.get().channelName());
+    }
+
+
 }

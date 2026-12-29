@@ -1,10 +1,12 @@
 package io.casehub.qhorus.p2p.standalone;
 
 import io.casehub.qhorus.api.channel.ChannelSemantic;
+import io.casehub.qhorus.api.spi.ChannelProtocol;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentityProvider;
 import io.casehub.qhorus.p2p.api.transport.DiscoveryProvider;
 import io.casehub.qhorus.p2p.api.transport.PeerInfo;
+import io.casehub.qhorus.p2p.api.transport.TransportMessage;
 import io.casehub.qhorus.p2p.api.transport.TransportProvider;
 import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
 import io.casehub.qhorus.p2p.core.clock.VectorClock;
@@ -22,8 +24,6 @@ import io.casehub.qhorus.p2p.standalone.channel.P2PChannel;
 import io.casehub.qhorus.p2p.standalone.channel.P2PChannelMetadata;
 import io.casehub.qhorus.p2p.standalone.enforcement.P2PProtocolEnforcer;
 import io.casehub.qhorus.p2p.standalone.message.MessagePayload;
-import io.casehub.qhorus.api.spi.ChannelProtocol;
-import io.casehub.qhorus.p2p.api.transport.TransportMessage;
 
 import java.util.Arrays;
 import java.util.List;
@@ -194,6 +194,11 @@ public class QhorusPeer {
     public List<String> capabilities() {
         return capabilities;
     }
+
+    public java.util.List<io.casehub.qhorus.p2p.core.mesh.ChannelCreatedEvent> channels() {
+        return channelRegistry.allChannels();
+    }
+
 
     private P2PChannel getOrCreateChannel(String name, P2PChannelMetadata metadata) {
         return channels.computeIfAbsent(name, n -> {
