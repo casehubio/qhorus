@@ -4,6 +4,9 @@ import io.casehub.qhorus.api.channel.Channel;
 import io.casehub.qhorus.api.channel.ChannelCreateRequest;
 import io.casehub.qhorus.api.channel.ChannelSemantic;
 import io.casehub.qhorus.api.channel.ChannelVisibility;
+import io.casehub.qhorus.api.dispatch.ChannelLifecycleService;
+import io.casehub.qhorus.api.dispatch.ChannelOptions;
+import io.casehub.qhorus.api.dispatch.ChannelTopology;
 import io.casehub.qhorus.api.channel.MembershipManager;
 import io.casehub.qhorus.api.channel.PresenceTracker;
 import io.casehub.qhorus.api.channel.ReactionManager;
@@ -51,6 +54,7 @@ public class ChannelCore {
     private final CommitmentReader commitmentReader;
     private final ConsumerMessaging messaging;
     private final Consumer<ChannelMutationEvent> mutationEvent;
+    private final ChannelLifecycleService lifecycleService;
 
     public ChannelCore(ChannelService channelService,
                        MessageStore messageStore,
@@ -65,7 +69,8 @@ public class ChannelCore {
                        PresenceTracker presenceTracker,
                        CommitmentReader commitmentReader,
                        ConsumerMessaging messaging,
-                       Consumer<ChannelMutationEvent> mutationEvent) {
+                       Consumer<ChannelMutationEvent> mutationEvent,
+                       ChannelLifecycleService lifecycleService) {
         this.channelService = channelService;
         this.messageStore = messageStore;
         this.spaceStore = spaceStore;
@@ -80,6 +85,7 @@ public class ChannelCore {
         this.commitmentReader = commitmentReader;
         this.messaging = messaging;
         this.mutationEvent = mutationEvent;
+        this.lifecycleService = lifecycleService;
     }
 
     public Optional<Channel> resolve(String idOrName) {
@@ -91,6 +97,18 @@ public class ChannelCore {
     }
 
     public ChannelResponse create(CreateChannelRequest req) {
+        if ("P2P".equalsIgnoreCase(req.topology())) {
+            ChannelSemantic semantic = req.semantic() != null
+                    ? ChannelSemantic.valueOf(req.semantic()) : ChannelSemantic.APPEND;
+            var ref = lifecycleService.findOrCreate(
+                    req.name(), semantic, ChannelTopology.P2P, ChannelOptions.defaults());
+            return new ChannelResponse(ref.id(), ref.name(), null,
+                    semantic.name(), 0, null, false,
+                    null, null, null, null, null, null,
+                    null, null, null, null, null, null,
+                    null, null, null, null, null, null);
+        }
+
         var builder = ChannelCreateRequest.builder(req.name());
         if (req.description() != null) builder.description(req.description());
         if (req.semantic() != null) builder.semantic(ChannelSemantic.valueOf(req.semantic()));

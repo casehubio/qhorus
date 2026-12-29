@@ -135,12 +135,14 @@ public class RuntimeBeans {
             io.casehub.qhorus.api.channel.PresenceTracker presenceTracker,
             io.casehub.qhorus.api.store.CommitmentReader commitmentReader,
             io.casehub.qhorus.api.message.ConsumerMessaging messaging,
-            Event<io.casehub.qhorus.api.event.ChannelMutationEvent> mutationEvent) {
+            Event<io.casehub.qhorus.api.event.ChannelMutationEvent> mutationEvent,
+            io.casehub.qhorus.api.dispatch.ChannelLifecycleService lifecycleService) {
         return new io.casehub.qhorus.runtime.api.core.ChannelCore(
                 channelService, messageStore, spaceStore, dashboard,
                 reactionManager, reactionReader, topicManager, topicReader,
                 membershipManager, membershipReader, presenceTracker,
-                commitmentReader, messaging, mutationEvent::fire);
+                commitmentReader, messaging, mutationEvent::fire,
+                lifecycleService);
     }
 
     @Produces @ApplicationScoped

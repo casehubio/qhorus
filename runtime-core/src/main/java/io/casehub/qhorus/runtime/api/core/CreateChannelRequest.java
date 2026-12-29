@@ -8,6 +8,7 @@ public record CreateChannelRequest(
         String name,
         String description,
         String semantic,
+        String topology,
         List<String> barrierContributors,
         List<String> allowedWriters,
         List<String> adminInstances,
