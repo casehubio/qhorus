@@ -1,31 +1,41 @@
 package io.casehub.qhorus.p2p.core.log;
 
 import io.casehub.qhorus.p2p.api.identity.PeerIdentityProvider;
-import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
-import io.casehub.qhorus.p2p.core.clock.VectorClock;
 import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
-
 import io.casehub.qhorus.p2p.core.serde.P2PSerialization;
 
 import java.nio.charset.StandardCharsets;
 import java.security.PublicKey;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 public class EventLog {
 
     private final Map<String, List<EventLogEntry>> agentChains = new ConcurrentHashMap<>();
     private final PeerIdentityProvider identityProvider;
+    private final List<Consumer<EventLogEntry>> listeners = new CopyOnWriteArrayList<>();
 
     public EventLog(PeerIdentityProvider identityProvider) {
         this.identityProvider = identityProvider;
     }
 
+    public void addListener(Consumer<EventLogEntry> listener) {
+        listeners.add(listener);
+    }
+
+
     public void append(EventLogEntry entry) {
         verify(entry);
         agentChains.computeIfAbsent(entry.agentDid(), k -> new CopyOnWriteArrayList<>())
-                .add(entry);
+                   .add(entry);
+        for (var listener : listeners) {
+            listener.accept(entry);
+        }
     }
 
     public int size() {
