@@ -6,7 +6,8 @@
 
 **Session 2 (2026-12-29):** Executed Plan 1 — built the entire P2P foundation. 12 tasks across 6 batches, TDD throughout. 115 tests passing, code reviewed and fixes committed.
 
-**Branch:** `issue-570-p2p-foundation` (Phases 1-2 complete, issue closed)
+**Branch:** `issue-577-p2p-standalone` (scaffolded, no implementation yet)
+**Previous branch:** `issue-570-p2p-foundation` (Phases 1-2 complete, landed on main, issue closed)
 
 **What was built:**
 - `p2p-api` — SPI interfaces (TransportProvider, DiscoveryProvider, ConsistencyPolicy, PeerIdentityProvider)
@@ -33,9 +34,11 @@ Nothing.
 
 ## Next action
 
-1. Next in queue: #577 — P2P Phase 3: Standalone agent bootstrap (p2p-standalone)
-2. #571 — PeerIdentityProvider ↔ InstanceActorIdProvider relationship (can be done alongside Phase 3)
-3. Slot 239 runs in parallel for notification migration (Phase 5)
+1. **Active:** #577 — P2P Phase 3: Standalone agent bootstrap. Branch `issue-577-p2p-standalone` exists, no implementation yet. Needs brainstorming + plan before coding.
+2. Key deliverable: `QhorusPeer.builder()` API — compose transport, discovery, identity, event log without CDI/Quarkus.
+3. Address review notes from Session 2: thread safety in EventLog/PeerLifecycle, extract shared serialization utility.
+4. #571 — PeerIdentityProvider ↔ InstanceActorIdProvider relationship (can be done alongside Phase 3)
+5. Slot 239 runs in parallel for notification migration (Phase 5)
 
 ## References
 
