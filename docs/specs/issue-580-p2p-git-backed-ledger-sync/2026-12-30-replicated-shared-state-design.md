@@ -49,7 +49,7 @@ They share gossip transport infrastructure but serve different purposes.
 | # | Decision | Choice |
 |---|----------|--------|
 | D1 | SPI shape | Unified Collection SPI (`LocalStore` + `ReplicationStrategy`) |
-| D2 | Conflict resolution | Reuse `ChannelSemantic` (LWW, COLLECT, APPEND) |
+| D2 | Conflict resolution | Dedicated `CollectionSemantic` enum (LAST_WRITE, COLLECT, APPEND) — not `ChannelSemantic` |
 | D3 | Module layout | Gossip default in `p2p-core`, optional backends in own modules |
 | D4 | Ledger accountability | Configurable per collection, default on |
 | D5 | Reactive notifications | `CollectionListener` (onChanged + onConverged + onPeerSynced) |
@@ -77,17 +77,24 @@ ReplicatedCollection<K, V>
 │   ├── InfinispanReplication   — strong consistency, small clusters (future)
 │   └── (none)                 — self-replicating store handles its own sync
 │
-├── ChannelSemantic            — conflict resolution (LAST_WRITE, COLLECT, APPEND)
+├── CollectionSemantic         — conflict resolution (LAST_WRITE, COLLECT, APPEND)
+│                                 Dedicated enum, not ChannelSemantic — see rationale below
+│
+├── ChangeOrigin               — LOCAL | REMOTE | EXTERNAL
 │
 ├── CollectionListener<K, V>   — reactive callbacks
 │   ├── onChanged(key, value, origin)
-│   ├── onConverged(key)       — all subscribers confirmed
+│   ├── onConverged(key, value)  — local quiescence signal (advisory)
 │   └── onPeerSynced(peer)     — specific peer caught up
 │
-└── CollectionDescriptor       — name, semantic, audited flag, store/replication types
+└── CollectionDescriptor       — name, semantic, audited flag
 ```
 
 ### SPI interfaces
+
+The collection SPI is split across two modules following the existing p2p-api/p2p-core boundary (foundation spec §8): `p2p-api` contains only pure-Java interface types with no dependency on `p2p-core` value types; `p2p-core` contains value types (`MerkleHash`, `HybridLogicalClock`) and their implementing records.
+
+**In `p2p-api`:**
 
 ```java
 interface ReplicatedCollection<K, V> {
@@ -116,38 +123,76 @@ interface CollectionSerializer<K, V> {
     K deserializeKey(String key);
 }
 
+// Thin transport-boundary type: no p2p-core types (MerkleHash, HybridLogicalClock).
+// CollectionChange (in p2p-core) implements this and adds typed fields internally.
+interface CollectionEvent {
+    String collectionName();
+    String key();
+    byte[] value();
+    ChangeType changeType();    // PUT | DELETE
+    String agentDid();
+    byte[] contentHash();       // SHA-256 of value bytes
+    byte[] signature();         // Ed25519 sign(collectionName+key+value+changeType, agentKey)
+}
+
 interface ReplicationStrategy {
-    void propagate(CollectionChange change);
-    void onReceived(Consumer<CollectionChange> handler);
+    void propagate(CollectionEvent event);
+    void onReceived(Consumer<CollectionEvent> handler);
     void syncPeer(PeerInfo peer);
+}
+
+enum ChangeOrigin {
+    LOCAL,       // Write originated from this peer's own put()/delete()
+    REMOTE,      // Write arrived via replication from another peer
+    EXTERNAL     // Write detected from external source (e.g., Git commit by human)
 }
 
 interface CollectionListener<K, V> {
     void onChanged(K key, V value, ChangeOrigin origin);
-    default void onConverged(K key) {}
+    // Local quiescence signal: fires when no conflicting update for key K has been
+    // received in the last N seconds (configurable, default 5s). Advisory only.
+    default void onConverged(K key, V lastKnownValue) {}
     default void onPeerSynced(PeerInfo peer) {}
 }
+```
+
+**In `p2p-core`:**
+
+```java
+// Full record with p2p-core value types. Lives in p2p-core because HybridLogicalClock
+// and MerkleHash are p2p-core types (foundation spec §8).
+record CollectionChange(
+    String collectionName,
+    String key,
+    byte[] value,
+    ChangeType changeType,
+    HybridLogicalClock hlc,
+    String agentDid,
+    byte[] contentHash,   // SHA-256 of value bytes (not MerkleHash — no p2p-api dependency)
+    byte[] signature      // Ed25519 over (collectionName, key, value, changeType, hlc)
+) implements CollectionEvent {}
+```
 ```
 
 ### Builder API
 
 ```java
 mesh.collection("playbooks")
-    .semantic(LAST_WRITE)
+    .semantic(CollectionSemantic.LAST_WRITE)
     .store(FolderStore.at(Path.of("/data/playbooks")))
     .replication(GossipReplication.INSTANCE)
     .audited(true)
     .build();  // serializer defaults to JSON (Jackson ObjectMapper)
 
 mesh.collection("compliance-templates")
-    .semantic(APPEND)
+    .semantic(CollectionSemantic.APPEND)
     .store(GitStore.repo(Path.of("/data/compliance"), "origin"))
     .serializer(YamlCollectionSerializer.INSTANCE)
     .audited(true)
     .build();
 
 mesh.collection("config")
-    .semantic(LAST_WRITE)
+    .semantic(CollectionSemantic.LAST_WRITE)
     .store(KeyValueStore.inMemory())
     .replication(GossipReplication.INSTANCE)
     .serializer(ProtobufCollectionSerializer.forSchema(ConfigProto.getDescriptor()))
@@ -190,10 +235,22 @@ filesystem (`FolderStore`), peer B stores them in a database
 local store is its own concern. The only contract is that the serialized
 representation (`byte[]`) is the same across peers. Serialization happens
 at the `ReplicatedCollection` boundary — the SPI interfaces use typed
-`<K, V>` generics, while the transport and `CollectionChange` use `byte[]`.
+`<K, V>` generics, while the transport (`CollectionEvent`) uses `byte[]`.
 `CollectionSerializer<K, V>` handles the conversion. The same serializer
 class must be deployed on all peers for a given collection; using incompatible
 serializers across peers produces unreadable `byte[]` values.
+
+**Store type heterogeneity vs replication path heterogeneity:** Different peers
+may use different `LocalStore` implementations (FolderStore, KeyValueStore) for
+the same collection — this is fully supported. Different peers using different
+*replication path* backends for the same collection (e.g., peer A via
+GossipReplication, peer B via GitStore self-replication) is supported with an
+explicit coupling: GitStore peers act as the bridge between Git commits and
+gossip-replication peers. When GitStore detects new commits, it converts each
+changed file to a `CollectionEvent` and gossips it to subscribed FolderStore/
+KeyValueStore peers. This requires at least one GitStore peer for the collection
+to be reliably online; FolderStore peers do not receive Git-originated changes
+while all GitStore peers are offline. See §5 for the full bridge protocol.
 
 ### FolderStore key constraint
 
@@ -215,48 +272,76 @@ transport — changes ride the same JGroups/libp2p gossip the event log uses.
 
 1. Agent writes to a collection via `put(key, value)`
 2. The `LocalStore` persists locally
-3. `GossipReplicationStrategy` wraps the change in a `GossipEnvelope`
-   (existing type) and pushes to N random subscribers (fan-out, default 3)
-4. Recipients verify, persist to their `LocalStore`, push to N more subscribers
+3. `GossipReplicationStrategy` wraps the change in a `CollectionEnvelope`
+   and broadcasts with message type `"COLLECTION_CHANGE"`, pushing to N random
+   subscribers (fan-out, default 3)
+4. Recipients verify signature and contentHash, persist to their `LocalStore`,
+   push to N more subscribers
 5. Convergence in O(log n) rounds
 6. Anti-entropy: periodic Merkle root comparison between subscribers catches
    missed changes
 
-### Change representation
+### Change representation and transport
+
+Collection changes ride the same JGroups/libp2p gossip transport as event log
+entries but use a **separate message type** — `"COLLECTION_CHANGE"` vs
+`"GOSSIP_ENVELOPE"`. `QhorusPeer.handleIncomingTransport()` dispatches on the
+message type. `CollectionEnvelope` (in `p2p-core`) wraps a `CollectionChange`
+for transport:
 
 ```java
-record CollectionChange(
-    String collectionName,
-    String key,
-    byte[] value,
-    ChangeType type,          // PUT, DELETE
-    HybridLogicalClock hlc,
-    String agentDid,
-    MerkleHash contentHash
-) {}
+// p2p-core — transport wrapper
+record CollectionEnvelope(CollectionChange change) {
+    byte[] serialize() { ... }
+    static CollectionEnvelope deserialize(byte[] data) { ... }
+}
 ```
+
+Transport routing in `QhorusPeer`:
+```java
+private void handleIncomingTransport(TransportMessage msg) {
+    switch (msg.type()) {
+        case "GOSSIP_ENVELOPE"    -> handleEventLog(msg);
+        case "COLLECTION_CHANGE"  -> handleCollectionChange(msg);
+    }
+}
+```
+
+**Security:** Every `CollectionChange` is signed by the author's DID key
+(Ed25519 over `collectionName + key + value + changeType + hlc`). Recipients
+MUST verify the signature before persisting. Recipients MUST also verify that
+`SHA-256(value) == contentHash`. Changes that fail either check are silently
+dropped. For audited collections, recipients additionally verify that the
+contentHash in the event log matches the received value.
 
 ### Sync for joining peers
 
-When a peer subscribes to a collection for the first time, the existing
-`ChunkedSyncProtocol` handles initial state transfer — Merkle tree comparison
+When a peer subscribes to a collection for the first time, initial state
+transfer uses a generalized `ChunkedSyncProtocol<T>` — Merkle tree comparison
 to find what's missing, chunked download from multiple existing subscribers.
+`ChunkedSyncProtocol` is generalized from `EventLogEntry`-specific to work
+with any content-addressed item type `T` that has a `byte[] hash()` method.
+For collections, `T` is a key-value snapshot entry (key + value bytes +
+SHA-256 hash of value). The protocol mechanics (Merkle root exchange, missing
+set computation, chunked response) are identical.
 
 ### Convergence notification
 
-`onConverged(key)` requires knowing who's subscribed and tracking
-acknowledgements. Each subscriber gossips an ack for received changes. When
-the originating peer (or any peer with full subscription state) sees acks
-from all subscribers, it fires `onConverged`. This is best-effort — network
-partitions can delay or prevent convergence notification. The data still
-converges via anti-entropy; the notification is advisory.
+`onConverged(K key, V lastKnownValue)` is a local quiescence signal, not a
+global acknowledgement. It fires when this peer has not observed a conflicting
+update (a newer PUT or DELETE for the same key) for the last N seconds
+(configurable, default 5s). This is purely local state — no subscriber tracking,
+no ack gossip, no global state required. The notification is advisory: agents
+that need correctness guarantees must use a consensus protocol (not in scope for
+this phase). The `lastKnownValue` parameter allows callers to act on the
+converged value without a subsequent `get()` that might return a newer write.
 
 ### Relationship to event log gossip
 
-The same transport carries both event log entries and collection changes.
-They are distinguished by envelope type — the gossip layer routes to
-`EventLog` or `ReplicatedCollection` based on the envelope. No separate
-transport setup needed.
+The same transport cluster carries both event log entries and collection changes.
+Message type discriminates routing — `"GOSSIP_ENVELOPE"` for event log entries,
+`"COLLECTION_CHANGE"` for collection changes. No separate transport cluster or
+socket needed.
 
 ### Subscription and selective replication
 
@@ -310,7 +395,7 @@ The default path is Section 4: gossip-replicated `FolderStore` or
 ### Conflict resolution
 
 Git's native merge handles most file conflicts. For true concurrent edits
-to the same file, the collection's `ChannelSemantic` determines resolution:
+to the same file, the collection's `CollectionSemantic` determines resolution:
 
 - **LAST_WRITE**: accept the commit with the later HLC timestamp. `git push
   --force` from the winning peer (retry until it succeeds; the losing peer
@@ -334,25 +419,35 @@ force-push) and bounded by the fetch interval.
 
 ### Mesh notification bridge
 
-When `GitStore` detects new commits (from fetch/pull), it needs to notify the
-rest of the mesh. `GitStore` has no direct gossip access — it is a `LocalStore`
+When `GitStore` detects new commits (from fetch/pull), it needs to deliver the
+changed content to FolderStore/KeyValueStore peers subscribed to the same
+collection. `GitStore` has no direct gossip access — it is a `LocalStore`
 implementation. The wiring is:
 
 1. `ReplicatedCollection` calls `localStore.registerChangeListener(listener)`
    during collection setup.
 2. `GitStore`, on each fetch/pull that produces new commits, calls the
-   registered listener for each changed key/value.
-3. `ReplicatedCollection` receives the callback and gossips a lightweight
-   `CollectionChange` notification: "collection X, key K, hash Y."
+   registered listener for each changed key/value pair (key = filename,
+   value = file bytes).
+3. `ReplicatedCollection` receives the callback, creates a signed
+   `CollectionChange` with the full value bytes, and gossips it as a
+   `"COLLECTION_CHANGE"` message to all subscribed peers.
+4. FolderStore/KeyValueStore peers receive the full content via gossip and
+   persist it to their local store.
 
-This keeps `GitStore` gossip-free. The notification bridge is not a separate
-component — it is the standard `LocalStore.registerChangeListener` protocol.
-Self-replicating stores that have no external changes to report (e.g. fully
-offline deployments) simply never call the listener.
+This keeps `GitStore` gossip-free. The bridge protocol is the standard
+`LocalStore.registerChangeListener` protocol — `GitStore` delivers bytes,
+`ReplicatedCollection` handles the gossip. Self-replicating stores that have
+no external changes (fully offline deployments) simply never call the listener.
 
-Peers that are subscribed to the collection but use a different store backend
-(e.g., `FolderStore` with gossip replication) receive the actual content via
-gossip triggered by this notification — not via Git.
+**Coherence constraint:** FolderStore/KeyValueStore peers depend on GitStore
+peers to publish Git-originated changes to the gossip mesh. If all GitStore
+peers for a collection are offline when a human edits the Git repo (e.g., via
+GitHub UI), gossip-backed peers will not see those changes until at least one
+GitStore peer comes back online, fetches, and gossips the changes. This is a
+deployment constraint, not a protocol gap: if a collection has strict freshness
+requirements, all peers should use the same backend (all GitStore or all
+gossip-backed).
 
 ### Dependencies
 
@@ -470,9 +565,27 @@ state where the overhead is not justified.
 |-----------|---------------|
 | `ReplicatedCollection<K,V>` | The collection agents interact with |
 | `LocalStore<K,V>` | Where data lands locally |
+| `CollectionEvent` | Transport-boundary type (no p2p-core dependencies) |
 | `ReplicationStrategy` | How changes move between peers |
+| `CollectionSerializer<K,V>` | Typed K,V ↔ byte[] conversion; String key for FolderStore paths |
 | `CollectionListener<K,V>` | Reactive callbacks |
-| `CollectionDescriptor` | Metadata — name, semantic, audited flag |
+| `CollectionDescriptor` | Metadata — name, CollectionSemantic, audited flag |
+| `CollectionSemantic` | Conflict resolution enum: LAST_WRITE, COLLECT, APPEND |
+
+### New types (in `p2p-core`)
+
+| Type | Responsibility |
+|------|---------------|
+| `CollectionChange` | Full change record implementing `CollectionEvent`, with HLC and contentHash |
+| `CollectionEnvelope` | Transport wrapper for `CollectionChange` over `"COLLECTION_CHANGE"` message type |
+
+### Renamed existing interfaces
+
+| Old name | New name | Reason |
+|----------|----------|--------|
+| `StateReplicationStrategy` | `ChannelMergeStrategy` | Clarifies that this governs per-channel CRDT merge behavior (AppendReplication, LastWriteReplication), not network-level propagation |
+
+`ConsistencyPolicy.strategyFor(ChannelSemantic)` return type changes from `StateReplicationStrategy` to `ChannelMergeStrategy` accordingly. The existing implementations (`AppendReplication`, `LastWriteReplication`, `CollectReplication`, `BarrierReplication`, `EphemeralReplication`) are unaffected — only the interface name changes.
 | `CollectionSerializer<K,V>` | Typed value ↔ byte[] and key ↔ path string conversion |
 
 ### New and changed modules
@@ -519,6 +632,16 @@ write to the blackboard as before; the data replicates across the mesh
 automatically. This is an engine-side integration — qhorus provides the
 infrastructure, engine provides the blackboard semantics.
 
+**Cross-repo dependency gap:** `BlackboardCollectionStore` in `casehub-engine`
+would take a compile dependency on `casehub-qhorus-p2p-api`. This dependency
+is not in the current qhorus dependency map and requires cross-repo
+coordination. Two options: (a) accept the dependency and add it to the
+dependency map explicitly, or (b) extract a narrower collection SPI (interface
+only) into `casehub-platform-api` so engine can depend on the platform layer
+rather than qhorus directly. Option (b) is architecturally cleaner if the
+platform dependency ordering prohibits engine → qhorus. This decision requires
+input from the engine repo owners. Tracked as GitHub issue #TBD (to be filed).
+
 ### Existing `LedgerSyncStrategy` SPI
 
 The current `LedgerSyncStrategy` in `p2p-api` (currently a `name()` stub)
@@ -554,10 +677,11 @@ control log alongside channel metadata. A `COLLECTION_CREATED` event (METADATA
 domain) announces a new collection to the mesh, mirroring the
 `CHANNEL_CREATED` pattern.
 
-**What `COLLECTION_CREATED` locks in:** name, semantic, and audited flag.
-Store type is **not** part of the `COLLECTION_CREATED` event — it is per-peer
-configuration. All peers must agree on name and semantic; each peer chooses
-its own `LocalStore` implementation.
+**What `COLLECTION_CREATED` locks in:** name, semantic, audited flag, and
+serializer class name. Store type is **not** part of the `COLLECTION_CREATED`
+event — it is per-peer configuration. All peers must agree on name, semantic,
+and serializer (so byte[] encoding is compatible); each peer independently
+chooses its own `LocalStore` and `ReplicationStrategy`.
 
 **Concurrent create resolution:** Two peers may simultaneously post
 `COLLECTION_CREATED` events for the same collection name without causal
