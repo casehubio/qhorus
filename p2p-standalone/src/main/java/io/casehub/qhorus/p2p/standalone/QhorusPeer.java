@@ -61,6 +61,8 @@ public class QhorusPeer {
 
     private final Map<String, EventLog> channelLogs = new ConcurrentHashMap<>();
     private final Map<String, P2PChannel> channels = new ConcurrentHashMap<>();
+    private final io.casehub.qhorus.p2p.core.transport.MessageDispatcher messageDispatcher = new io.casehub.qhorus.p2p.core.transport.MessageDispatcher();
+    private final io.casehub.qhorus.p2p.core.mesh.CollectionRegistry collectionRegistry;
     private BiConsumer<String, EventLogEntry> broadcaster;
     private ScheduledExecutorService scheduler;
 
@@ -77,6 +79,7 @@ public class QhorusPeer {
                 DeparturePolicy.defaults());
         this.controlLog = new EventLog(identityProvider);
         this.channelRegistry = new ChannelRegistry(controlLog);
+        this.collectionRegistry = new io.casehub.qhorus.p2p.core.mesh.CollectionRegistry(controlLog);
         this.enforcer = new P2PProtocolEnforcer(protocols != null ? protocols : Map.of());
     }
 
@@ -102,6 +105,7 @@ public class QhorusPeer {
                         "GOSSIP_ENVELOPE", envelope.serialize(), entry.agentDid()));
             };
 
+            messageDispatcher.register("GOSSIP_ENVELOPE", this::handleGossipEnvelope);
             transport.start(localPeer, this::handleIncomingTransport);
 
             discovery.start(localPeer,
@@ -199,6 +203,11 @@ public class QhorusPeer {
         return channelRegistry.allChannels();
     }
 
+    public <K, V> io.casehub.qhorus.p2p.core.collection.CollectionBuilder<K, V> collection(String name) {
+        return io.casehub.qhorus.p2p.core.collection.CollectionBuilder.<K, V>named(name)
+                .identity(peerIdentity)
+                .eventLog(controlLog);
+    }
 
     private P2PChannel getOrCreateChannel(String name, P2PChannelMetadata metadata) {
         return channels.computeIfAbsent(name, n -> {
@@ -222,7 +231,10 @@ public class QhorusPeer {
     }
 
     private void handleIncomingTransport(TransportMessage msg) {
-        if (!"GOSSIP_ENVELOPE".equals(msg.type())) return;
+        messageDispatcher.handleIncoming(msg);
+    }
+
+    private void handleGossipEnvelope(TransportMessage msg) {
         try {
             var envelope = GossipEnvelope.deserialize(msg.payload());
             EventLog log = channelLogs.get(envelope.channelId());
