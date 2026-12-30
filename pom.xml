@@ -60,6 +60,7 @@
     <module>p2p-libp2p</module>
     <module>p2p-git</module>
     <module>p2p-standalone</module>
+    <module>p2p-trust</module>
     <module>p2p-quarkus</module>
     <module>notifications-inmem-core</module>
     <module>notifications-inmem</module>
