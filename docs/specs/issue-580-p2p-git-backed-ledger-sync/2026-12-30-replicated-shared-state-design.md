@@ -252,6 +252,62 @@ KeyValueStore peers. This requires at least one GitStore peer for the collection
 to be reliably online; FolderStore peers do not receive Git-originated changes
 while all GitStore peers are offline. See §5 for the full bridge protocol.
 
+### CRDT state persistence
+
+Collections use CRDTs for conflict resolution. The CRDT state — not the
+projected value — must be persisted in the `LocalStore` across restarts.
+Losing CRDT internal state causes divergence: an `OrSet` that loses its
+UUID tombstone map cannot distinguish "element never added" from "element
+added then removed," breaking convergence with peers that hold the full history.
+
+Each semantic maps to a CRDT with specific persistence requirements:
+
+| Semantic | CRDT | What must be persisted | What `get()` returns |
+|----------|------|------------------------|----------------------|
+| `LAST_WRITE` | `LwwRegister<V>` | value + HLC timestamp + agentDid tiebreaker | value with highest HLC |
+| `APPEND` | `OrSet<V>` | full element-to-UUID-tags map (including tombstones — entries with empty tag sets for removed elements) | `lookup()` — elements with non-empty tag sets |
+| `COLLECT` | `PnCounter` | per-agentId increment vector + per-agentId decrement vector | `value()` — net count |
+
+The `LocalStore` persists CRDT state as an opaque `byte[]` sidecar alongside
+the projected value. The sidecar is keyed by the same key as the value, with a
+`.crdt` suffix for `FolderStore` (e.g., `deploy-checklist.yaml.crdt`) and a
+separate map entry for `KeyValueStore`. When applying an incoming
+`CollectionEvent`, `GossipReplicationStrategy` reads the current CRDT sidecar,
+merges the incoming delta using the appropriate CRDT's `merge()` method, writes
+the updated CRDT sidecar, then writes the projected value via `LocalStore.write()`.
+
+After restart, a peer reads CRDT sidecars from its `LocalStore` and rebuilds
+in-memory CRDT state. Anti-entropy syncs changes that arrived during downtime.
+For `APPEND`/`COLLECT` semantics, the tombstone and counter history is fully
+preserved — no divergence after restart.
+
+**Transport delta encoding:** `CollectionChange.value` carries the CRDT delta
+state serialized as bytes, not necessarily the projected application value.
+For `LAST_WRITE`, the delta IS the value (plus HLC). For `APPEND`/`COLLECT`,
+the delta is the specific mutation (the UUID-tagged add for OrSet, the per-agent
+vector increment for PnCounter). Applying the same delta twice is idempotent
+by CRDT design: LwwRegister merges to the max HLC; OrSet unions identical UUID
+tag sets (a no-op); PnCounter takes max per-agent vectors. This means epidemic
+gossip's natural multi-delivery is handled implicitly by CRDT merge — no
+separate deduplication layer is needed.
+
+### Builder validation rules
+
+Builder validation enforces constraints at `build()` time before any network
+activity begins:
+
+1. `audited(true)` + `KeyValueStore.inMemory()` → `IllegalStateException`.
+   Audited collections require a durable `LocalStore` so content can be
+   verified against the event log audit trail after a restart. An in-memory
+   store destroys content on restart, making the hash reference in the
+   event log unverifiable.
+
+2. Self-replicating store (`.isSelfReplicating() == true`) + explicit
+   `.replication(...)` → `IllegalStateException`. Self-replicating stores own
+   their sync path; adding a GossipReplication layer creates double-sync and
+   incorrect accountability attribution (the gossip path would re-sign writes
+   with a different peer's key than the original author).
+
 ### FolderStore key constraint
 
 `FolderStore` maps keys to filesystem path components via
@@ -260,6 +316,45 @@ while all GitStore peers are offline. See §5 for the full bridge protocol.
 `key.toString()`, which is valid for `String`, `UUID`, and simple value types.
 Complex key types require a custom serializer. `FolderStore<UUID, byte[]>`
 works out of the box — `UUID.toString()` produces valid filenames.
+
+### Why `CollectionSemantic` is a dedicated enum, not `ChannelSemantic`
+
+`ChannelSemantic` has six values: APPEND, COLLECT, BARRIER, EPHEMERAL,
+LAST_WRITE, BROADCAST. Collections use a dedicated `CollectionSemantic` enum
+with three: LAST_WRITE, COLLECT, APPEND. The remaining three are excluded
+because they describe coordination patterns, not data convergence strategies:
+
+| `ChannelSemantic` value | Why it does not apply to collections |
+|------------------------|--------------------------------------|
+| **BARRIER** | "Releases only when all declared contributors have written." BARRIER is a coordination gate — it blocks until a declared contributor set has responded. Collections are persistent data stores with read/write semantics; they have no concept of "declared contributors" or "releases." If agents need a gate over collection writes, they use a BARRIER channel whose completion event triggers the collection read. |
+| **EPHEMERAL** | "Visible to next reader only, then cleared." This contradicts the persistent `LocalStore` model — a data store that clears on read is not a replicated state container. EPHEMERAL is a routing hint mechanism for channels, not a convergence semantic. |
+| **BROADCAST** | "Fan-out to all members, fire-and-forget." BROADCAST implies no persistence and no convergence — the message is delivered once and discarded. Collections persist state and converge across peers. Fire-and-forget data delivery is what the event log's gossip already provides. |
+
+The builder API enforces this at compile time: `.semantic()` takes a
+`CollectionSemantic`, not a `ChannelSemantic`. The existing
+`ConsistencyPolicy.strategyFor(ChannelSemantic)` pipeline is unaffected —
+it continues to map all six channel semantics to `ChannelMergeStrategy`
+instances for channel replication. Collections do not go through
+`ConsistencyPolicy` at all; their conflict resolution is determined directly
+by `CollectionSemantic` within `ReplicatedCollection`.
+
+### ChangeOrigin synthesis
+
+`LocalStore.registerChangeListener(BiConsumer<K, V>)` does not include
+`ChangeOrigin` — the store knows only that data changed, not how it arrived.
+`ReplicatedCollection` synthesizes the origin when bridging to
+`CollectionListener.onChanged`:
+
+| Source of change | `ChangeOrigin` value |
+|-----------------|---------------------|
+| This peer called `put()`/`delete()` | `LOCAL` |
+| `ReplicationStrategy.onReceived()` delivered a remote change | `REMOTE` |
+| `LocalStore.registerChangeListener` fired (self-replicating store detected external change, e.g. Git fetch with no mesh-originated author) | `EXTERNAL` |
+
+For GitStore: a `registerChangeListener` callback is classified as `REMOTE`
+when the change's `agentDid` matches a known mesh peer, and `EXTERNAL` when
+it corresponds to a commit authored outside the mesh (the `EXTERNAL_GIT`
+sentinel from §6).
 
 ---
 
@@ -285,8 +380,10 @@ transport — changes ride the same JGroups/libp2p gossip the event log uses.
 
 Collection changes ride the same JGroups/libp2p gossip transport as event log
 entries but use a **separate message type** — `"COLLECTION_CHANGE"` vs
-`"GOSSIP_ENVELOPE"`. `QhorusPeer.handleIncomingTransport()` dispatches on the
-message type. `CollectionEnvelope` (in `p2p-core`) wraps a `CollectionChange`
+`"GOSSIP_ENVELOPE"`. A new `MessageDispatcher` sits in front of `GossipAdapter`
+and routes on message type before `GossipAdapter.handleIncoming()` is reached.
+`GossipAdapter` itself is not modified — it retains its `"GOSSIP_ENVELOPE"`-only
+responsibility. `CollectionEnvelope` (in `p2p-core`) wraps a `CollectionChange`
 for transport:
 
 ```java
@@ -297,15 +394,22 @@ record CollectionEnvelope(CollectionChange change) {
 }
 ```
 
-Transport routing in `QhorusPeer`:
+Transport routing in `MessageDispatcher` (new, in `p2p-core`):
 ```java
-private void handleIncomingTransport(TransportMessage msg) {
+public void handleIncoming(TransportMessage msg) {
     switch (msg.type()) {
-        case "GOSSIP_ENVELOPE"    -> handleEventLog(msg);
-        case "COLLECTION_CHANGE"  -> handleCollectionChange(msg);
+        case "GOSSIP_ENVELOPE"    -> gossipAdapter.handleIncoming(msg);
+        case "COLLECTION_CHANGE"  -> collectionRegistry.handleIncoming(msg);
+        default                   -> log.warn("Unknown message type: {}", msg.type());
     }
 }
 ```
+
+`MessageDispatcher` is registered as the single incoming transport handler.
+`GossipAdapter` and `GossipReplicationStrategy` are both registered with
+`MessageDispatcher`; neither receives messages directly from the transport.
+This keeps `GossipAdapter` unchanged and avoids the silent-drop risk: unknown
+message types are logged as warnings, not silently discarded.
 
 **Security:** Every `CollectionChange` is signed by the author's DID key
 (Ed25519 over `collectionName + key + value + changeType + hlc`). Recipients
@@ -325,6 +429,36 @@ For collections, `T` is a key-value snapshot entry (key + value bytes +
 SHA-256 hash of value). The protocol mechanics (Merkle root exchange, missing
 set computation, chunked response) are identical.
 
+**Merkle tree structure for collections vs event log:** The event log's Merkle
+tree is built over a sequential entry chain (order-preserving, entry hashes
+depend on predecessor). The collection Merkle tree is built over an unordered
+`(key, SHA-256(crdtState))` leaf set — a simple hash-of-sorted-leaves tree,
+not a chain. Two peers with identical CRDT state for all keys produce identical
+tree roots; a root mismatch triggers key-by-key diff to find divergent keys.
+The generalized `ChunkedSyncProtocol<T>` accepts either `MerkleTree` variant
+through a `MerkleTreeStrategy` parameter.
+
+**Generalizing `ChunkedSyncProtocol` is a breaking change** to the existing
+class: `SyncRequest.knownHashes()` currently holds `Set<MerkleHash>` and
+`SyncResponse.missingEntries()` currently returns `List<EventLogEntry>`. After
+generalization, these become `Set<byte[]>` and `List<T>` respectively. All
+existing callers (`AntiEntropyProtocol`) must be updated to pass the
+`EventLogEntry` type parameter. This is a mechanical change, not a semantic
+one — the protocol behavior is unchanged.
+
+### Join window and gap handling
+
+The window between subscribe and state-transfer completion is a potential gap:
+peers that haven't yet received the new subscriber's subscription announcement
+do not gossip new changes to it.
+
+Handling: after initial state transfer completes, the subscribing peer
+immediately runs anti-entropy against all known subscribers. Anti-entropy
+finds any keys whose `crdtState` hash differs from the peer's snapshot and
+fetches the missing state. The gap is bounded by the anti-entropy interval
+(default 30s) — not permanent. The peer's first `onPeerSynced` callback fires
+after the post-join anti-entropy round confirms the peer is fully caught up.
+
 ### Convergence notification
 
 `onConverged(K key, V lastKnownValue)` is a local quiescence signal, not a
@@ -336,12 +470,25 @@ that need correctness guarantees must use a consensus protocol (not in scope for
 this phase). The `lastKnownValue` parameter allows callers to act on the
 converged value without a subsequent `get()` that might return a newer write.
 
-### Relationship to event log gossip
+### Transport prioritization
 
 The same transport cluster carries both event log entries and collection changes.
 Message type discriminates routing — `"GOSSIP_ENVELOPE"` for event log entries,
 `"COLLECTION_CHANGE"` for collection changes. No separate transport cluster or
 socket needed.
+
+Large collection content in the gossip path can starve event log delivery,
+violating the obligation lifecycle guarantee ("a COMMAND dispatched to a channel
+opens an obligation that is fulfilled, declined, or expired within one scheduler
+cycle — no silent drops"). To prevent this:
+
+- `CollectionChange` payloads ≤ 64 KB are sent inline.
+- Payloads > 64 KB: the `CollectionChange` carries the content hash only
+  (the value field holds a size-prefixed hash marker). The receiving peer
+  fetches the full content via point-to-point request to the sender or any
+  peer known to have it. This bounds per-message gossip overhead regardless
+  of content size and prevents collection replication from head-of-line
+  blocking event log gossip.
 
 ### Subscription and selective replication
 
@@ -571,6 +718,7 @@ state where the overhead is not justified.
 | `CollectionListener<K,V>` | Reactive callbacks |
 | `CollectionDescriptor` | Metadata — name, CollectionSemantic, audited flag |
 | `CollectionSemantic` | Conflict resolution enum: LAST_WRITE, COLLECT, APPEND |
+| `ChangeOrigin` | Enum: LOCAL, REMOTE, EXTERNAL — passed to `CollectionListener.onChanged` |
 
 ### New types (in `p2p-core`)
 
@@ -585,8 +733,30 @@ state where the overhead is not justified.
 |----------|----------|--------|
 | `StateReplicationStrategy` | `ChannelMergeStrategy` | Clarifies that this governs per-channel CRDT merge behavior (AppendReplication, LastWriteReplication), not network-level propagation |
 
-`ConsistencyPolicy.strategyFor(ChannelSemantic)` return type changes from `StateReplicationStrategy` to `ChannelMergeStrategy` accordingly. The existing implementations (`AppendReplication`, `LastWriteReplication`, `CollectReplication`, `BarrierReplication`, `EphemeralReplication`) are unaffected — only the interface name changes.
-| `CollectionSerializer<K,V>` | Typed value ↔ byte[] and key ↔ path string conversion |
+`ConsistencyPolicy.strategyFor(ChannelSemantic)` return type changes from
+`StateReplicationStrategy` to `ChannelMergeStrategy` accordingly. The existing
+implementations (`AppendReplication`, `LastWriteReplication`,
+`CollectReplication`, `BarrierReplication`, `EphemeralReplication`) are
+unaffected — only the interface name changes.
+
+### `ChannelMergeStrategy` vs `ReplicationStrategy` — relationship
+
+These two SPIs serve different architectural layers and different domain types:
+
+| | `ChannelMergeStrategy` (renamed from `StateReplicationStrategy`) | `ReplicationStrategy` (new, this spec) |
+|---|---|---|
+| **Layer** | Merge semantics | Network propagation |
+| **Domain** | Channel events (event log entries) | Collection data (`CollectionChange` records) |
+| **Purpose** | Tells the channel projection which CRDT merge function to apply when concurrent writes arrive | Physically moves collection data between peers |
+| **Interface shape** | Currently `name()` stub — will gain merge methods when channel projections get P2P merge behavior | `propagate()`, `onReceived()`, `syncPeer()` |
+| **Selection** | Per-channel via `ConsistencyPolicy.strategyFor(ChannelSemantic)` | Per-collection via builder `.replication(...)` |
+| **Lives in** | `p2p-api` (interface), `p2p-core` (impls) | `p2p-api` (interface), `p2p-core` (`GossipReplicationStrategy` impl) |
+
+Collections do not go through `ConsistencyPolicy` at all. The
+`ConsistencyPolicy` → `ChannelMergeStrategy` pipeline is exclusively for
+channels. Collections declare their `ReplicationStrategy` at construction
+time and use `CollectionSemantic` for conflict resolution directly within
+`ReplicatedCollection` — no intermediary policy mapper.
 
 ### New and changed modules
 
