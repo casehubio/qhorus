@@ -28,17 +28,19 @@ public class CollectionRegistry {
 
     public void createCollection(String name, CollectionSemantic semantic, boolean audited,
                                  String serializerType, PeerIdentity creator) {
-        if (collections.containsKey(name)) return;
-        long seq = sequence.incrementAndGet();
+        UUID               collectionId = UUID.randomUUID();
+        HybridLogicalClock hlc          = HybridLogicalClock.of(System.currentTimeMillis(), 0);
+        var                event        = new CollectionCreatedEvent(collectionId, name, semantic, audited, serializerType, creator.did(), hlc);
+        var                existing     = collections.putIfAbsent(name, event);
+        if (existing != null) {return;}
+
+        long       seq      = sequence.incrementAndGet();
         MerkleHash prevHash = lastHashForAgent(creator.did());
-        String payload = "{\"v\":1,\"name\":\"" + name + "\",\"semantic\":\"" + semantic.name()
-                + "\",\"serializerType\":\"" + serializerType + "\",\"audited\":" + audited + "}";
+        String payload = "{\"v\":1,\"collectionId\":\"" + collectionId + "\",\"name\":\"" + name + "\",\"semantic\":\"" + semantic.name()
+                         + "\",\"serializerType\":\"" + serializerType + "\",\"audited\":" + audited + "}";
         var entry = EventLogEntry.create(prevHash, VectorClock.of(Map.of(creator.did(), seq)),
-                creator.did(), HybridLogicalClock.of(System.currentTimeMillis(), 0),
-                EventDomain.METADATA, "COLLECTION_CREATED", payload, creator.keyPair().getPrivate());
+                                         creator.did(), hlc, EventDomain.METADATA, "COLLECTION_CREATED", payload, creator.keyPair().getPrivate());
         controlLog.append(entry);
-        var event = new CollectionCreatedEvent(UUID.randomUUID(), name, semantic, audited, serializerType, creator.did());
-        collections.putIfAbsent(name, event);
     }
 
     public Optional<CollectionCreatedEvent> findByName(String name) {
@@ -58,16 +60,24 @@ public class CollectionRegistry {
     }
 
     private void parseAndRegister(EventLogEntry entry) {
-        String payload = entry.payload();
-        String name = extractJsonString(payload, "name");
-        String semanticStr = extractJsonString(payload, "semantic");
-        boolean audited = payload.contains("\"audited\":true");
-        String serializerType = extractJsonString(payload, "serializerType");
+        String  payload         = entry.payload();
+        String  name            = extractJsonString(payload, "name");
+        String  semanticStr     = extractJsonString(payload, "semantic");
+        boolean audited         = payload.contains("\"audited\":true");
+        String  serializerType  = extractJsonString(payload, "serializerType");
+        String  collectionIdStr = extractJsonString(payload, "collectionId");
         if (name != null && semanticStr != null) {
-            var event = new CollectionCreatedEvent(UUID.randomUUID(), name,
-                    CollectionSemantic.valueOf(semanticStr), audited,
-                    serializerType != null ? serializerType : "canonical-json", entry.agentDid());
-            collections.putIfAbsent(name, event);
+            UUID collectionId = collectionIdStr != null
+                                ? UUID.fromString(collectionIdStr)
+                                : UUID.nameUUIDFromBytes(entry.hash().bytes());
+            var event = new CollectionCreatedEvent(collectionId, name,
+                                                   CollectionSemantic.valueOf(semanticStr), audited,
+                                                   serializerType != null ? serializerType : "canonical-json",
+                                                   entry.agentDid(), entry.timestamp());
+            collections.compute(name, (k, existing) -> {
+                if (existing == null) {return event;}
+                return event.timestamp().compareTo(existing.timestamp()) < 0 ? event : existing;
+            });
         }
     }
 
