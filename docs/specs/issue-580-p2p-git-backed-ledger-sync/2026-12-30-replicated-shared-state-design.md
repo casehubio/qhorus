@@ -104,6 +104,16 @@ interface LocalStore<K, V> {
     void remove(K key);
     boolean isSelfReplicating();
     void triggerSync();
+    // Self-replicating stores call this when external changes arrive (e.g. Git fetch).
+    // ReplicatedCollection registers itself here; gossip notification is the caller's concern.
+    void registerChangeListener(BiConsumer<K, V> listener);
+}
+
+interface CollectionSerializer<K, V> {
+    byte[] serializeValue(V value);
+    V deserializeValue(byte[] bytes);
+    String serializeKey(K key);    // key → storage path; must produce a valid filename for FolderStore
+    K deserializeKey(String key);
 }
 
 interface ReplicationStrategy {
@@ -127,11 +137,12 @@ mesh.collection("playbooks")
     .store(FolderStore.at(Path.of("/data/playbooks")))
     .replication(GossipReplication.INSTANCE)
     .audited(true)
-    .build();
+    .build();  // serializer defaults to JSON (Jackson ObjectMapper)
 
 mesh.collection("compliance-templates")
     .semantic(APPEND)
     .store(GitStore.repo(Path.of("/data/compliance"), "origin"))
+    .serializer(YamlCollectionSerializer.INSTANCE)
     .audited(true)
     .build();
 
@@ -139,9 +150,15 @@ mesh.collection("config")
     .semantic(LAST_WRITE)
     .store(KeyValueStore.inMemory())
     .replication(GossipReplication.INSTANCE)
+    .serializer(ProtobufCollectionSerializer.forSchema(ConfigProto.getDescriptor()))
     .audited(false)
     .build();
 ```
+
+`.serializer(CollectionSerializer<K,V>)` is optional. When omitted, a default
+JSON serializer (Jackson) is used. The serializer governs: (a) how typed `V`
+values become `byte[]` for transport and storage; (b) how `K` keys become path
+strings for `FolderStore` filenames.
 
 ### Consumer API
 
@@ -171,10 +188,21 @@ implementations for the same collection. Peer A stores playbooks on the
 filesystem (`FolderStore`), peer B stores them in a database
 (`DatabaseStore`). The replication strategy moves the data; each peer's
 local store is its own concern. The only contract is that the serialized
-representation (`byte[]`) is the same. Serialization happens at the
-`ReplicatedCollection` boundary — the SPI interfaces use typed `<K, V>`
-generics, while the transport and `CollectionChange` use `byte[]`. A
-pluggable `CollectionSerializer<K, V>` handles the conversion.
+representation (`byte[]`) is the same across peers. Serialization happens
+at the `ReplicatedCollection` boundary — the SPI interfaces use typed
+`<K, V>` generics, while the transport and `CollectionChange` use `byte[]`.
+`CollectionSerializer<K, V>` handles the conversion. The same serializer
+class must be deployed on all peers for a given collection; using incompatible
+serializers across peers produces unreadable `byte[]` values.
+
+### FolderStore key constraint
+
+`FolderStore` maps keys to filesystem path components via
+`CollectionSerializer.serializeKey(K)`. The result must be a valid filename
+(no path separators, no null bytes). The default JSON serializer calls
+`key.toString()`, which is valid for `String`, `UUID`, and simple value types.
+Complex key types require a custom serializer. `FolderStore<UUID, byte[]>`
+works out of the box — `UUID.toString()` produces valid filenames.
 
 ---
 
@@ -232,10 +260,24 @@ transport setup needed.
 
 ### Subscription and selective replication
 
-Agents call `mesh.subscribe("collection-name")` to begin receiving
-replication for a collection. Subscription state is gossiped so the mesh
-knows who wants what — gossip only targets subscribers. Unsubscribed data
-does not arrive.
+There are two related but distinct subscription concepts:
+
+- **Replication subscription** (`mesh.subscribe("collection-name")`) — tells
+  the mesh this peer wants data for this collection. Gossip only targets
+  subscribed peers. Subscription state is gossiped so other peers know who
+  wants what.
+- **Change listener** (`collection.subscribe(CollectionListener)`) — registers
+  a callback fired when data arrives or changes locally.
+
+**Calling `collection.subscribe(listener)` implicitly activates replication
+subscription** if not already active. There is no case where a listener fires
+on data that has not been subscribed — registering a listener is the
+user-facing primitive; the replication subscription is an implementation
+consequence. Calling `mesh.subscribe("name")` explicitly (without a listener)
+enables data delivery without callbacks — useful for pre-fetching.
+
+Unsubscribed data does not arrive. A peer that has not called either form of
+subscribe for a collection receives no replication traffic for it.
 
 ---
 
@@ -268,31 +310,76 @@ The default path is Section 4: gossip-replicated `FolderStore` or
 ### Conflict resolution
 
 Git's native merge handles most file conflicts. For true concurrent edits
-to the same file:
-- Text files: Git's 3-way merge, conflict markers written if unresolvable
-- Binary files: LWW by HLC (latest commit timestamp wins)
-- The collection's `ChannelSemantic` guides the fallback: LAST_WRITE →
-  accept latest, APPEND → keep both versions
+to the same file, the collection's `ChannelSemantic` determines resolution:
+
+- **LAST_WRITE**: accept the commit with the later HLC timestamp. `git push
+  --force` from the winning peer (retry until it succeeds; the losing peer
+  pulls and discards its version on the next fetch). Single-writer deployments
+  avoid this entirely.
+- **APPEND**: use branch-per-peer (each peer writes to its own named branch,
+  e.g. `peer/<agentDid-short>`). A designated merge node (or CI) periodically
+  merges all peer branches into `main`. This is safe because APPEND never
+  discards — merge brings both sides in. No push conflicts possible since
+  each peer owns its branch exclusively.
+- **COLLECT**: treat the collection file as a set document (JSON array or
+  YAML list). Use branch-per-peer (same as APPEND). The merge combines by
+  set union — Git's 3-way merge handles non-overlapping set additions without
+  conflict markers. Overlapping additions are idempotent (OR-Set semantics:
+  the same element appearing in both branches is kept once after merge).
+
+The `APPEND` and `COLLECT` branch-per-peer strategy eliminates push conflicts
+by design. `LAST_WRITE` with force-push-and-retry bounds conflict to two peers
+contending for the same key; the retry window is small (fetch, detect conflict,
+force-push) and bounded by the fetch interval.
 
 ### Mesh notification bridge
 
-When `GitStore` detects new commits (from fetch/pull), it gossips a
-lightweight notification to the mesh: "collection X has new content, hash Y."
-This lets non-subscribed peers know something changed without receiving the
-data. Peers that are subscribed to the collection but use a different store
-backend (e.g., `FolderStore` with gossip replication) would receive the
-actual content via gossip, not via Git.
+When `GitStore` detects new commits (from fetch/pull), it needs to notify the
+rest of the mesh. `GitStore` has no direct gossip access — it is a `LocalStore`
+implementation. The wiring is:
+
+1. `ReplicatedCollection` calls `localStore.registerChangeListener(listener)`
+   during collection setup.
+2. `GitStore`, on each fetch/pull that produces new commits, calls the
+   registered listener for each changed key/value.
+3. `ReplicatedCollection` receives the callback and gossips a lightweight
+   `CollectionChange` notification: "collection X, key K, hash Y."
+
+This keeps `GitStore` gossip-free. The notification bridge is not a separate
+component — it is the standard `LocalStore.registerChangeListener` protocol.
+Self-replicating stores that have no external changes to report (e.g. fully
+offline deployments) simply never call the listener.
+
+Peers that are subscribed to the collection but use a different store backend
+(e.g., `FolderStore` with gossip replication) receive the actual content via
+gossip triggered by this notification — not via Git.
 
 ### Dependencies
 
 JGit (Eclipse, Apache 2.0 licensed, mature, embeddable). Lives in `p2p-git`
 module.
 
+### Git remote discovery
+
+The Git remote URL is configured in the `GitStore` instance at construction:
+`GitStore.repo(Path.of("/data/playbooks"), "https://github.com/org/playbooks")`.
+Remote discovery is not dynamic — the remote URL must be known in advance and
+configured per-peer. Each peer configures its own `GitStore` independently;
+the mesh does not distribute Git remote URLs. This is by design: Git remotes
+are infrastructure choices that differ across peers (some may use GitHub,
+others a self-hosted relay-hosted bare repo), and embedding URLs in mesh
+metadata would couple the collection protocol to Git hosting topology.
+
+For deployments where the remote URL must be shared, teams should distribute
+the URL via existing configuration management (environment variables, Kubernetes
+ConfigMaps, etc.) outside the mesh.
+
 ### Limitations
 
 - Needs a Git remote (GitHub, GitLab, relay-hosted bare repo) — not serverless
-- Push conflicts require retry or branch-per-peer strategy
 - Not suitable for high-frequency writes (commit + push overhead)
+- LAST_WRITE concurrent push requires retry under contention (bounded by fetch
+  interval; acceptable for low-frequency document edits)
 
 ### When to use Git
 
@@ -330,6 +417,16 @@ compares the hash in the event log against the content in the local store.
 The event log stays lightweight; the data lives in the collection's
 `LocalStore`.
 
+### Hash contract
+
+`CollectionChange.contentHash` and `EventLogEntry.payload.contentHash` are
+identical for the same write: both are `SHA-256(value bytes)` where
+`value bytes` is the raw `byte[]` after serialization (the bytes as stored in
+`LocalStore` and transmitted in `CollectionChange`). An auditor correlates
+records by: `sha256(localStore.read(key)) == eventLogEntry.payload.contentHash`.
+Both records always use SHA-256; there is no per-collection hash algorithm
+configuration.
+
 ### Accountability chain
 
 1. Agent writes to collection → content hash computed
@@ -341,9 +438,21 @@ The event log stays lightweight; the data lives in the collection's
 
 ### Self-replicating stores
 
-`GitStore` posts accountability events when new commits are detected during
-fetch/pull. The event includes the Git commit hash as well as the content
-hash — linking the event log audit trail to Git's own history.
+DATA events for self-replicating stores are posted by **the writing peer only**
+— the peer that called `put(key, value)` and committed to Git. When other
+GitStore peers fetch and detect the same upstream commits, they do NOT post
+additional DATA events. This prevents duplicate audit records when multiple
+peers share the same Git remote.
+
+For externally-authored commits (e.g. a human pushes directly to the Git
+remote via GitHub web UI without going through the mesh), the first GitStore
+peer to detect the commit posts a DATA event with `agentDid = EXTERNAL_GIT`
+and includes the Git commit hash in the payload. Subsequent GitStore peers
+that see the same commit check the event log (by Git commit hash) before
+posting and suppress if already recorded.
+
+The event includes the Git commit hash as well as the content hash — linking
+the event log audit trail to Git's own history.
 
 ### audited(false)
 
@@ -364,6 +473,7 @@ state where the overhead is not justified.
 | `ReplicationStrategy` | How changes move between peers |
 | `CollectionListener<K,V>` | Reactive callbacks |
 | `CollectionDescriptor` | Metadata — name, semantic, audited flag |
+| `CollectionSerializer<K,V>` | Typed value ↔ byte[] and key ↔ path string conversion |
 
 ### New and changed modules
 
@@ -412,7 +522,7 @@ infrastructure, engine provides the blackboard semantics.
 ### Existing `LedgerSyncStrategy` SPI
 
 The current `LedgerSyncStrategy` in `p2p-api` (currently a `name()` stub)
-remains what it is — a strategy for syncing the event log itself
+remains what it is — a strategy for syncing the **event log itself**
 (torrent-style, Raft, full state transfer). It is **not** repurposed for
 replicated collections. The two are separate concerns:
 - `LedgerSyncStrategy` — how the event log syncs between peers
@@ -420,12 +530,62 @@ replicated collections. The two are separate concerns:
 
 Both may use gossip transport, but they are independently configurable.
 
+**`GitLedgerSync` as a `LedgerSyncStrategy` is intentionally not in scope
+for this phase.** The foundation spec §13 listed three design questions
+gated before Phase 7 (remote discovery, concurrent push, remote hosting)
+specifically for a `GitLedgerSync` that would use Git as the event log's
+sync mechanism. This spec does not implement that — it implements `GitStore`
+as a `LocalStore` for collection content, which is a different architectural
+role.
+
+The user-facing motivation for issue #580 (playbooks and case libraries
+backed by Git history) is fully served by `GitStore` on the collection layer:
+documents are Git files, diffs are human-readable, history is preserved.
+Using Git to sync the event log itself (which contains signed, Merkle-chained
+coordination events, not human-readable content) would not add comparable
+value and the three design questions remain unresolved. `GitLedgerSync` is
+deferred — it can be revisited if a compelling use case emerges. GitHub issue
+#TBD tracks the deferred design questions.
+
 ### Mesh control log extension
 
-Collection metadata (name, semantic, store type, subscriber list) is
-registered in the mesh control log alongside channel metadata. A
-`COLLECTION_CREATED` event (METADATA domain) announces a new collection to
-the mesh, mirroring the existing `CHANNEL_CREATED` pattern.
+Collection metadata (name, semantic, audited flag) is registered in the mesh
+control log alongside channel metadata. A `COLLECTION_CREATED` event (METADATA
+domain) announces a new collection to the mesh, mirroring the
+`CHANNEL_CREATED` pattern.
+
+**What `COLLECTION_CREATED` locks in:** name, semantic, and audited flag.
+Store type is **not** part of the `COLLECTION_CREATED` event — it is per-peer
+configuration. All peers must agree on name and semantic; each peer chooses
+its own `LocalStore` implementation.
+
+**Concurrent create resolution:** Two peers may simultaneously post
+`COLLECTION_CREATED` events for the same collection name without causal
+ordering. Resolution rule: **HLC-first-wins**, identical to the
+`CHANNEL_CREATED` protocol (foundation spec §4). The event with the lower HLC
+timestamp is authoritative; the other is ignored. The winning event's semantic
+applies to all peers. The losing peer adopts the winning semantic but retains
+its own store type (store type is per-peer and unaffected by the conflict).
+If both events have the same semantic, the concurrent create is harmless — the
+lower-HLC event is canonical for the collection UUID only.
+
+### Collection lifecycle
+
+**Deletion:** A `COLLECTION_DELETED` event (METADATA domain) announces
+collection removal. All peers that receive it: (a) stop accepting writes;
+(b) unregister all listeners; (c) optionally purge `LocalStore` data
+(configurable per-deployment, default: retain data, delete metadata only).
+No remote cleanup is guaranteed in `GitStore` deployments — the Git remote
+retains history by design.
+
+**Semantic immutability:** A collection's semantic is fixed at creation, the
+same constraint as channels. No `COLLECTION_SEMANTIC_CHANGED` event exists.
+Changing semantic requires delete + re-create with the new semantic.
+
+**Re-creation after deletion:** A new `COLLECTION_CREATED` for a previously
+deleted name creates a fresh collection with a new UUID. Former subscribers
+are not automatically inherited — they must explicitly subscribe to the new
+collection. The old `LocalStore` data is not transferred.
 
 ### Issue retitling
 
