@@ -1,6 +1,11 @@
 package io.casehub.qhorus.p2p.core.collection;
 
-import io.casehub.qhorus.p2p.api.collection.*;
+import io.casehub.qhorus.p2p.api.collection.CollectionDescriptor;
+import io.casehub.qhorus.p2p.api.collection.CollectionSemantic;
+import io.casehub.qhorus.p2p.api.collection.CollectionSerializer;
+import io.casehub.qhorus.p2p.api.collection.LocalStore;
+import io.casehub.qhorus.p2p.api.collection.ReplicatedCollection;
+import io.casehub.qhorus.p2p.api.collection.ReplicationStrategy;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
 import io.casehub.qhorus.p2p.core.log.EventLog;
 
@@ -14,6 +19,7 @@ public class CollectionBuilder<K, V> {
     private boolean audited = true;
     private PeerIdentity identity;
     private EventLog eventLog;
+    private java.util.function.Consumer<BuiltCollectionRecord> onBuildCallback;
 
     private CollectionBuilder(String name) {
         this.name = name;
@@ -58,6 +64,12 @@ public class CollectionBuilder<K, V> {
         return this;
     }
 
+    public CollectionBuilder<K, V> onBuild(java.util.function.Consumer<BuiltCollectionRecord> callback) {
+        this.onBuildCallback = callback;
+        return this;
+    }
+
+
     @SuppressWarnings("unchecked")
     public ReplicatedCollection<K, V> build() {
         if (semantic == null) throw new IllegalStateException("semantic is required");
@@ -70,6 +82,11 @@ public class CollectionBuilder<K, V> {
         if (serializer == null)
             throw new IllegalStateException("serializer is required — use JsonCollectionSerializer.forType(YourType.class) or provide a custom CollectionSerializer");
         var descriptor = new CollectionDescriptor(name, semantic, audited);
-        return new ReplicatedCollectionImpl<>(descriptor, store, replication, serializer, identity, eventLog);
+        var collection = new ReplicatedCollectionImpl<>(descriptor, store, replication, serializer, identity, eventLog);
+        if (onBuildCallback != null) {
+            GossipReplicationStrategy gossipStrategy = (replication instanceof GossipReplicationStrategy gs) ? gs : null;
+            onBuildCallback.accept(new BuiltCollectionRecord(collection, descriptor, gossipStrategy));
+        }
+        return collection;
     }
 }

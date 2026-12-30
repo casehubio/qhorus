@@ -71,6 +71,8 @@ public class QhorusPeer {
     private final Map<String, P2PChannel> channels = new ConcurrentHashMap<>();
     private final MessageDispatcher messageDispatcher = new MessageDispatcher();
     private final CollectionRegistry collectionRegistry;
+    private final Map<String, io.casehub.qhorus.p2p.api.collection.ReplicatedCollection<?, ?>> registeredCollections = new ConcurrentHashMap<>();
+    private final Map<String, io.casehub.qhorus.p2p.core.collection.GossipReplicationStrategy> collectionStrategies = new ConcurrentHashMap<>();
     private final TrustState trustState;
     private final TrustProjection trustProjection;
     private final P2PTrustPolicy trustPolicy;
@@ -150,6 +152,7 @@ public class QhorusPeer {
             }
 
             channelRegistry.replayFrom(controlLog);
+            collectionRegistry.replayFrom(controlLog);
 
             scheduler = Executors.newScheduledThreadPool(2);
 
@@ -233,9 +236,26 @@ public class QhorusPeer {
 
     public <K, V> CollectionBuilder<K, V> collection(String name) {
         return CollectionBuilder.<K, V>named(name)
-                .identity(peerIdentity)
-                .eventLog(controlLog);
+                                .identity(peerIdentity)
+                                .eventLog(controlLog)
+                                .onBuild(record -> {
+                                    registeredCollections.put(name, record.collection());
+                                    if (record.strategy() != null) {
+                                        collectionStrategies.put(name, record.strategy());
+                                    }
+                                    collectionRegistry.createCollection(name, record.descriptor().semantic(),
+                                                                        record.descriptor().audited(), "default", peerIdentity);
+                                });
     }
+
+    public Map<String, io.casehub.qhorus.p2p.api.collection.ReplicatedCollection<?, ?>> registeredCollections() {
+        return Map.copyOf(registeredCollections);
+    }
+
+    public List<String> registeredCollectionNames() {
+        return List.copyOf(registeredCollections.keySet());
+    }
+
 
     private P2PChannel getOrCreateChannel(String name, P2PChannelMetadata metadata) {
         return channels.computeIfAbsent(name, n -> {
