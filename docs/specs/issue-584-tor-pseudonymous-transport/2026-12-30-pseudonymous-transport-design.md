@@ -202,6 +202,14 @@ where:
 **Prior:** `Beta(1, 1) = 0.5` — new DIDs start at "unknown," not
 "untrusted." Maximum uncertainty, not maximum distrust.
 
+**Tier determination:** The Beta prior of 0.5 is a Bayesian statement
+about uncertainty, not a trust score. Tier assignment uses a separate
+rule: a DID with zero completed interactions as obligor (no FULFILLED,
+FAILED, or EXPIRED events) is T0 regardless of the Beta prior. The
+tier thresholds (T1=0.2, T2=0.5, etc.) apply only after the DID has
+at least one interaction. This prevents a fresh DID from jumping
+straight to T2 based on the uninformative prior.
+
 **Forgetting factor (λ):** Decays old evidence exponentially. A DID can
 recover from early mistakes. Default `λ = 0.95` — events older than
 ~100 commitment cycles contribute negligibly.
@@ -481,10 +489,10 @@ what it stands to lose.
 
 ### Progressive commitment sizing
 
-The mesh limits commitment scope based on trust tier. Maximum damage
-from a DID-burn is bounded by what that trust tier was permitted to
-accept. A T1 DID can only accept small bounded tasks; a T3 DID can
-accept larger scopes.
+The mesh limits commitment sizing based on trust tier, using the
+COMMAND's `priority` field (already present in the speech act model) as
+the sizing discriminator. Maximum damage from a DID-burn is bounded by
+the priority level that trust tier was permitted to accept.
 
 ### Delegation accountability
 
@@ -552,6 +560,15 @@ ATTEST_CHALLENGE:
 ATTEST events feed into the competence dimension of `TrustProjection`.
 ATTEST_CHALLENGE creates a dispute record — the challenged attestation
 is flagged and weighted less until resolved.
+
+### Limitation: regulated environments
+
+Behavioral attestation is insufficient for regulated environments
+requiring real-world identity linkage (financial compliance, medical
+device certification, legal proceedings). Those scenarios should use
+identified peers with the existing server-mode compliance pipeline, or
+the deferred W3C Verifiable Credential bridge that links a pseudonymous
+DID to a verified entity on an opt-in basis.
 
 ---
 
@@ -645,17 +662,18 @@ trust capital.
 p2p-api
   ↑
 p2p-core  ← TrustProjection, NetworkTrustProjection
-  ↑               ↑           ↑
-p2p-jgroups    p2p-libp2p   p2p-i2p (NEW)
-  ↑               ↑           ↑
-p2p-standalone
-  ↑
-p2p-trust (NEW) ← TrustState, BetaReputation, tier config
+  ↑               ↑           ↑              ↑
+p2p-jgroups    p2p-libp2p   p2p-i2p (NEW)  p2p-trust (NEW)
+  ↑               ↑           ↑              ↑
+  └───────────────┴───────────┴──────────────┘
+                      ↑
+                p2p-standalone
 ```
 
 `p2p-trust` depends on `p2p-core` (for EventLogProjection, EventLog) and
-`api` (for CommitmentState, ObligorTrustPolicy). It is a pure-Java module
-with no framework dependencies.
+`api` (for CommitmentState, ObligorTrustPolicy). It is a sibling of the
+transport modules — `p2p-standalone` depends on it. Pure-Java module with
+no framework dependencies.
 
 ---
 
