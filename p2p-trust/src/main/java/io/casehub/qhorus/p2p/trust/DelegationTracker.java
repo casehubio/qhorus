@@ -15,15 +15,18 @@ public class DelegationTracker {
     }
 
     public boolean recordDelegation(String commitmentId, String fromDid, String toDid) {
-        int currentDepth = commitmentDepths.getOrDefault(commitmentId, 0);
-        int newDepth = currentDepth + 1;
-
-        if (pseudonymousMode && newDepth > MAX_DEPTH) {
-            return false;
-        }
-
-        commitmentDepths.put(commitmentId, newDepth);
-        return true;
+        var ref = new boolean[]{false};
+        commitmentDepths.compute(commitmentId, (k, v) -> {
+            int current = v == null ? 0 : v;
+            int next    = current + 1;
+            if (pseudonymousMode && next > MAX_DEPTH) {
+                ref[0] = false;
+                return current;
+            }
+            ref[0] = true;
+            return next;
+        });
+        return ref[0];
     }
 
     public int depth(String commitmentId) {
