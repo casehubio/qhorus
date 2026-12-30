@@ -27,6 +27,11 @@ import io.casehub.qhorus.p2p.standalone.channel.P2PChannel;
 import io.casehub.qhorus.p2p.standalone.channel.P2PChannelMetadata;
 import io.casehub.qhorus.p2p.standalone.enforcement.P2PProtocolEnforcer;
 import io.casehub.qhorus.p2p.standalone.message.MessagePayload;
+import io.casehub.qhorus.p2p.trust.P2PTrustPolicy;
+import io.casehub.qhorus.p2p.trust.TrustProjection;
+import io.casehub.qhorus.p2p.trust.TrustState;
+import io.casehub.qhorus.p2p.trust.TrustTier;
+import io.casehub.qhorus.p2p.trust.TrustTierConfig;
 
 import java.util.Arrays;
 import java.util.List;
@@ -66,12 +71,16 @@ public class QhorusPeer {
     private final Map<String, P2PChannel> channels = new ConcurrentHashMap<>();
     private final MessageDispatcher messageDispatcher = new MessageDispatcher();
     private final CollectionRegistry collectionRegistry;
+    private final TrustState trustState;
+    private final TrustProjection trustProjection;
+    private final P2PTrustPolicy trustPolicy;
     private BiConsumer<String, EventLogEntry> broadcaster;
     private ScheduledExecutorService scheduler;
 
     private QhorusPeer(PeerIdentity peerIdentity, TransportProvider transport,
                        DiscoveryProvider discovery, List<String> capabilities,
-                       Map<String, ChannelProtocol> protocols) {
+                       Map<String, ChannelProtocol> protocols,
+                       TrustTierConfig tierConfig, TrustTier defaultTrustFloor) {
         this.peerIdentity = peerIdentity;
         this.identityProvider = new Ed25519Identity();
         this.transport = transport;
@@ -84,6 +93,17 @@ public class QhorusPeer {
         this.channelRegistry = new ChannelRegistry(controlLog);
         this.collectionRegistry = new CollectionRegistry(controlLog);
         this.enforcer = new P2PProtocolEnforcer(protocols != null ? protocols : Map.of());
+
+        if (tierConfig != null) {
+            this.trustState = new TrustState();
+            this.trustProjection = new TrustProjection();
+            this.trustPolicy = new P2PTrustPolicy(trustState, tierConfig,
+                    defaultTrustFloor != null ? defaultTrustFloor : TrustTier.T0);
+        } else {
+            this.trustState = null;
+            this.trustProjection = null;
+            this.trustPolicy = null;
+        }
     }
 
     public static Builder builder() {
@@ -97,6 +117,11 @@ public class QhorusPeer {
     public PeerState state() {
         return lifecycle.state();
     }
+
+    public TrustState trustState() {
+        return trustState;
+    }
+
 
     public void start() {
         try {
@@ -215,8 +240,14 @@ public class QhorusPeer {
     private P2PChannel getOrCreateChannel(String name, P2PChannelMetadata metadata) {
         return channels.computeIfAbsent(name, n -> {
             EventLog log = channelLogs.computeIfAbsent(n, k -> new EventLog(identityProvider));
+            if (trustPolicy != null) {
+                if (metadata.trustFloor() != null) {
+                    trustPolicy.setChannelTrustFloor(name, metadata.trustFloor());
+                }
+                log.addListener(entry -> trustProjection.apply(trustState, entry));
+            }
             return new P2PChannel(n, metadata, log, broadcaster, peerIdentity, enforcer,
-                    () -> capabilities);
+                    () -> capabilities, trustPolicy);
         });
     }
 
@@ -255,6 +286,8 @@ public class QhorusPeer {
         private DiscoveryProvider discovery;
         private List<String> capabilities = List.of();
         private Map<String, ChannelProtocol> protocols;
+        private TrustTierConfig trustTierConfig;
+        private TrustTier defaultTrustFloor;
 
         private Builder() {}
 
@@ -283,6 +316,17 @@ public class QhorusPeer {
             return this;
         }
 
+        public Builder trustConfig(TrustTierConfig config) {
+            this.trustTierConfig = config;
+            return this;
+        }
+
+        public Builder defaultTrustFloor(TrustTier floor) {
+            this.defaultTrustFloor = floor;
+            return this;
+        }
+
+
         public QhorusPeer build() {
             if (identity == null) {
                 throw new IllegalArgumentException("PeerIdentity is required");
@@ -293,7 +337,8 @@ public class QhorusPeer {
             if (discovery == null) {
                 discovery = deriveDiscovery(transport);
             }
-            return new QhorusPeer(identity, transport, discovery, capabilities, protocols);
+            return new QhorusPeer(identity, transport, discovery, capabilities, protocols,
+                    trustTierConfig, defaultTrustFloor);
         }
 
         private DiscoveryProvider deriveDiscovery(TransportProvider transport) {

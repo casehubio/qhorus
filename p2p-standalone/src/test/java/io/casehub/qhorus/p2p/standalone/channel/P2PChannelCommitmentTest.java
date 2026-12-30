@@ -27,7 +27,7 @@ class P2PChannelCommitmentTest {
         var eventLog = new EventLog(identity);
         var metadata = P2PChannelMetadata.simple("test-channel", ChannelSemantic.APPEND);
         var enforcer = new P2PProtocolEnforcer(Map.of());
-        channel = new P2PChannel("test-channel", metadata, eventLog, null, peer, enforcer, List::of);
+        channel = new P2PChannel("test-channel", metadata, eventLog, null, peer, enforcer, List::of, null);
     }
 
     @Test

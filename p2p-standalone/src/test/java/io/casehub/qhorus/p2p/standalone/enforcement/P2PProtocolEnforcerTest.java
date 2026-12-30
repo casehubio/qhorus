@@ -50,7 +50,7 @@ class P2PProtocolEnforcerTest {
         };
         var enforcer = new P2PProtocolEnforcer(Map.of("test-warn", warningProtocol));
         var metadata = new P2PChannelMetadata("ch", ChannelSemantic.APPEND,
-                List.of(), Set.of(), Set.of(), List.of("test-warn"));
+                List.of(), Set.of(), Set.of(), List.of("test-warn"), null);
         var payload = new MessagePayload("target", "corr", "content", Map.of());
 
         var advisories = enforcer.evaluate(metadata, log, "sender", MessageType.COMMAND, payload, List::of);
@@ -69,7 +69,7 @@ class P2PProtocolEnforcerTest {
         };
         var enforcer = new P2PProtocolEnforcer(Map.of("test-block", blockingProtocol));
         var metadata = new P2PChannelMetadata("ch", ChannelSemantic.APPEND,
-                List.of(), Set.of(), Set.of(), List.of("test-block"));
+                List.of(), Set.of(), Set.of(), List.of("test-block"), null);
         var payload = new MessagePayload("target", "corr", "content", Map.of());
 
         var advisories = enforcer.evaluate(metadata, log, "sender", MessageType.COMMAND, payload, List::of);
@@ -90,7 +90,7 @@ class P2PProtocolEnforcerTest {
     void allowed_writers_blocks_sender_not_in_list() {
         var enforcer = new P2PProtocolEnforcer(Map.of());
         var metadata = new P2PChannelMetadata("ch", ChannelSemantic.APPEND,
-                List.of("did:key:zAllowed"), Set.of(), Set.of(), List.of());
+                List.of("did:key:zAllowed"), Set.of(), Set.of(), List.of(), null);
         var payload = new MessagePayload("target", "corr", "content", Map.of());
 
         var advisories = enforcer.evaluate(metadata, log, "did:key:zNotAllowed", MessageType.COMMAND, payload, List::of);
@@ -101,7 +101,7 @@ class P2PProtocolEnforcerTest {
     void allowed_writers_with_role_matches_capability() {
         var enforcer = new P2PProtocolEnforcer(Map.of());
         var metadata = new P2PChannelMetadata("ch", ChannelSemantic.APPEND,
-                List.of("role:admin"), Set.of(), Set.of(), List.of());
+                List.of("role:admin"), Set.of(), Set.of(), List.of(), null);
         var payload = new MessagePayload("target", "corr", "content", Map.of());
 
         var advisories = enforcer.evaluate(metadata, log, "did:key:zUser", MessageType.COMMAND, payload,
@@ -113,7 +113,7 @@ class P2PProtocolEnforcerTest {
     void denied_message_type_is_blocked() {
         var enforcer = new P2PProtocolEnforcer(Map.of());
         var metadata = new P2PChannelMetadata("ch", ChannelSemantic.APPEND,
-                List.of(), Set.of(), Set.of(MessageType.EVENT), List.of());
+                List.of(), Set.of(), Set.of(MessageType.EVENT), List.of(), null);
         var payload = new MessagePayload("target", "corr", "content", Map.of());
 
         var advisories = enforcer.evaluate(metadata, log, "sender", MessageType.EVENT, payload, List::of);
@@ -124,7 +124,7 @@ class P2PProtocolEnforcerTest {
     void unknown_protocol_name_is_logged_and_skipped() {
         var enforcer = new P2PProtocolEnforcer(Map.of());
         var metadata = new P2PChannelMetadata("ch", ChannelSemantic.APPEND,
-                List.of(), Set.of(), Set.of(), List.of("nonexistent-protocol"));
+                List.of(), Set.of(), Set.of(), List.of("nonexistent-protocol"), null);
         var payload = new MessagePayload("target", "corr", "content", Map.of());
 
         var advisories = enforcer.evaluate(metadata, log, "sender", MessageType.COMMAND, payload, List::of);

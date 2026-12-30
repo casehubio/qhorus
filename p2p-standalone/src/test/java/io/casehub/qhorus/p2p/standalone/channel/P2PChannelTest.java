@@ -36,7 +36,7 @@ class P2PChannelTest {
         eventLog = new EventLog(identity);
         var metadata = P2PChannelMetadata.simple("test-channel", ChannelSemantic.APPEND);
         var enforcer = new P2PProtocolEnforcer(Map.of());
-        channel = new P2PChannel("test-channel", metadata, eventLog, null, peer, enforcer, List::of);
+        channel = new P2PChannel("test-channel", metadata, eventLog, null, peer, enforcer, List::of, null);
     }
 
     @Test
@@ -176,8 +176,8 @@ class P2PChannelTest {
         };
         var enforcer = new P2PProtocolEnforcer(Map.of("test-block", blockingProtocol));
         var metadata = new P2PChannelMetadata("ch", ChannelSemantic.APPEND,
-                List.of(), Set.of(), Set.of(), List.of("test-block"));
-        var blockedChannel = new P2PChannel("ch", metadata, new EventLog(identity), null, peer, enforcer, List::of);
+                List.of(), Set.of(), Set.of(), List.of("test-block"), null);
+        var blockedChannel = new P2PChannel("ch", metadata, new EventLog(identity), null, peer, enforcer, List::of, null);
 
         assertThrows(ProtocolViolationException.class,
                 () -> blockedChannel.sendCommand("role:test", "should fail"));

@@ -4,6 +4,7 @@ import io.casehub.qhorus.api.channel.ChannelSemantic;
 import io.casehub.qhorus.api.message.CommitmentState;
 import io.casehub.qhorus.api.message.MessageType;
 import io.casehub.qhorus.api.spi.DispatchAdvisory;
+import io.casehub.qhorus.api.spi.ObligorTrustContext;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
 import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
 import io.casehub.qhorus.p2p.core.clock.VectorClock;
@@ -17,6 +18,7 @@ import io.casehub.qhorus.p2p.standalone.enforcement.ProtocolViolationException;
 import io.casehub.qhorus.p2p.standalone.message.MessagePayload;
 import io.casehub.qhorus.p2p.standalone.message.P2PMessage;
 import io.casehub.qhorus.p2p.standalone.projection.EnhancedCommitmentProjection;
+import io.casehub.qhorus.p2p.trust.P2PTrustPolicy;
 
 import java.time.Instant;
 import java.util.List;
@@ -37,6 +39,7 @@ public class P2PChannel {
     private final PeerIdentity peerIdentity;
     private final P2PProtocolEnforcer enforcer;
     private final Supplier<List<String>> capabilitiesSupplier;
+    private final P2PTrustPolicy trustPolicy;
 
     private final AtomicLong sequenceCounter = new AtomicLong(0);
     private volatile HybridLogicalClock hlc = HybridLogicalClock.of(0, 0);
@@ -48,7 +51,8 @@ public class P2PChannel {
 
     public P2PChannel(String channelId, P2PChannelMetadata metadata, EventLog eventLog,
                       BiConsumer<String, EventLogEntry> broadcaster, PeerIdentity peerIdentity,
-                      P2PProtocolEnforcer enforcer, Supplier<List<String>> capabilitiesSupplier) {
+                      P2PProtocolEnforcer enforcer, Supplier<List<String>> capabilitiesSupplier,
+                      P2PTrustPolicy trustPolicy) {
         this.channelId = channelId;
         this.metadata = metadata;
         this.eventLog = eventLog;
@@ -56,6 +60,7 @@ public class P2PChannel {
         this.peerIdentity = peerIdentity;
         this.enforcer = enforcer;
         this.capabilitiesSupplier = capabilitiesSupplier;
+        this.trustPolicy = trustPolicy;
 
         eventLog.addListener(this::onEntryAppended);
     }
@@ -69,6 +74,7 @@ public class P2PChannel {
     }
 
     public void sendCommand(String target, String content) {
+        enforceTrust(target);
         String correlationId = UUID.randomUUID().toString();
         MessagePayload payload = new MessagePayload(target, correlationId, content, Map.of());
         enforceProtocol(MessageType.COMMAND, payload);
@@ -199,6 +205,18 @@ public class P2PChannel {
             throw new ProtocolViolationException(advisories);
         }
     }
+
+    private void enforceTrust(String target) {
+        if (trustPolicy == null) {return;}
+        var ctx = new ObligorTrustContext(target, null, channelId);
+        if (!trustPolicy.permits(ctx)) {
+            var record      = trustPolicy.trustState().forDid(target);
+            var obligorTier = record.tier(trustPolicy.tierConfig());
+            var floor       = trustPolicy.floorForChannel(channelId);
+            throw new TrustRejectionException(target, obligorTier, floor);
+        }
+    }
+
 
     private EventLogEntry createAndAppend(EventDomain domain, String eventType, String payload) {
         long seq = sequenceCounter.incrementAndGet();

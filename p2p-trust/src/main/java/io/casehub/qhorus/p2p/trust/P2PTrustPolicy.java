@@ -19,6 +19,19 @@ public class P2PTrustPolicy implements ObligorTrustPolicy {
         this.defaultFloor = defaultFloor;
     }
 
+
+    public TrustState trustState() {
+        return trustState;
+    }
+
+    public TrustTierConfig tierConfig() {
+        return tierConfig;
+    }
+
+    public TrustTier floorForChannel(String channelName) {
+        return channelTrustFloors.getOrDefault(channelName, defaultFloor);
+    }
+
     public void setChannelTrustFloor(String channelName, TrustTier floor) {
         channelTrustFloors.put(channelName, floor);
     }
