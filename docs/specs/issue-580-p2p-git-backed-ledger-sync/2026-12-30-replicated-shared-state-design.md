@@ -171,7 +171,10 @@ implementations for the same collection. Peer A stores playbooks on the
 filesystem (`FolderStore`), peer B stores them in a database
 (`DatabaseStore`). The replication strategy moves the data; each peer's
 local store is its own concern. The only contract is that the serialized
-representation (`byte[]`) is the same.
+representation (`byte[]`) is the same. Serialization happens at the
+`ReplicatedCollection` boundary — the SPI interfaces use typed `<K, V>`
+generics, while the transport and `CollectionChange` use `byte[]`. A
+pluggable `CollectionSerializer<K, V>` handles the conversion.
 
 ---
 
