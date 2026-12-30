@@ -549,6 +549,27 @@ I2pTransport transport = I2pTransport.builder()
 
 ---
 
+## Replicated Collection Semantics
+
+Replicated collections use CRDT merge to resolve concurrent updates
+across the P2P mesh:
+
+| Semantic | CRDT | Merge behaviour |
+|----------|------|-----------------|
+| `LAST_WRITE` | LWW Register | Highest HLC timestamp wins; agentDid tiebreak |
+| `COLLECT` | OR-Set | Add-wins set union |
+| `APPEND` | G-Set | Grow-only set union |
+
+Changes are signed with Ed25519 and verified on receive. Invalid
+signatures and content hash mismatches are silently dropped.
+
+Collections built via `QhorusPeer.collection()` are automatically
+registered: `COLLECTION_CREATED` events are posted to the control
+log, and incoming `COLLECTION_CHANGE` messages are routed to the
+correct collection's replication strategy.
+
+---
+
 ## Configuration
 
 ### Named Datasource Requirement
