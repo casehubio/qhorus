@@ -8,9 +8,11 @@ import io.libp2p.core.PeerId;
 import io.libp2p.core.crypto.PrivKey;
 import io.libp2p.core.multiformats.Multiaddr;
 import io.libp2p.core.pubsub.PubsubPublisherApi;
+import io.libp2p.core.pubsub.PubsubSubscription;
 import io.libp2p.core.pubsub.Topic;
 import io.libp2p.pubsub.gossip.Gossip;
 import io.netty.buffer.Unpooled;
+import io.netty.util.ReferenceCountUtil;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -44,6 +46,7 @@ public class Libp2pTransport implements TransportProvider {
     private final ConcurrentMap<String, PeerId> didToPeerId = new ConcurrentHashMap<>();
     private final ConcurrentMap<PeerId, String> peerIdToDid = new ConcurrentHashMap<>();
     private final Set<String> subscribedTopics = new CopyOnWriteArraySet<>();
+    private final ConcurrentMap<String, PubsubSubscription> subscriptions = new ConcurrentHashMap<>();
     private volatile boolean started = false;
 
     Libp2pTransport(String listenAddress, List<String> bootstrapPeers, boolean enableRelay) {
@@ -105,6 +108,8 @@ public class Libp2pTransport implements TransportProvider {
     public void stop() {
         if (!started) return;
         started = false;
+        subscriptions.values().forEach(PubsubSubscription::unsubscribe);
+        subscriptions.clear();
         subscribedTopics.clear();
         didToPeerId.clear();
         peerIdToDid.clear();
@@ -118,10 +123,11 @@ public class Libp2pTransport implements TransportProvider {
         if (!started && !channelId.equals("control")) return;
         String topicName = TOPIC_PREFIX + channelId;
         if (subscribedTopics.add(topicName)) {
-            pubsub.subscribe(msg -> {
+            PubsubSubscription sub = pubsub.subscribe(msg -> {
+                var buf = msg.getData();
                 try {
-                    byte[] data = new byte[msg.getData().readableBytes()];
-                    msg.getData().readBytes(data);
+                    byte[] data = new byte[buf.readableBytes()];
+                    buf.readBytes(data);
                     TransportMessage transportMsg = deserialize(data);
                     if (msg.getFrom() != null) {
                         PeerId fromPeer = new PeerId(msg.getFrom());
@@ -132,13 +138,21 @@ public class Libp2pTransport implements TransportProvider {
                     }
                 } catch (Exception e) {
                     // silently drop malformed messages
+                } finally {
+                    ReferenceCountUtil.release(buf);
                 }
             }, new Topic(topicName));
+            subscriptions.put(topicName, sub);
         }
     }
 
     public void unsubscribeTopic(String channelId) {
-        subscribedTopics.remove(TOPIC_PREFIX + channelId);
+        String topicName = TOPIC_PREFIX + channelId;
+        subscribedTopics.remove(topicName);
+        PubsubSubscription sub = subscriptions.remove(topicName);
+        if (sub != null) {
+            sub.unsubscribe();
+        }
     }
 
     public boolean connectBootstrap(String multiaddr) {
