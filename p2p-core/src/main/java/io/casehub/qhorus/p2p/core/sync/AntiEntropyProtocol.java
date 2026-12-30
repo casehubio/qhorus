@@ -1,14 +1,7 @@
-package io.casehub.qhorus.p2p.jgroups;
+package io.casehub.qhorus.p2p.core.sync;
 
-import io.casehub.qhorus.p2p.api.identity.PeerIdentityProvider;
 import io.casehub.qhorus.p2p.core.log.EventLog;
 import io.casehub.qhorus.p2p.core.log.EventLogEntry;
-import io.casehub.qhorus.p2p.core.sync.ChunkedSyncProtocol;
-import io.casehub.qhorus.p2p.core.sync.MerkleTree;
-import io.casehub.qhorus.p2p.core.sync.SyncRequest;
-import io.casehub.qhorus.p2p.core.sync.SyncResponse;
-
-import java.util.List;
 
 public class AntiEntropyProtocol {
 

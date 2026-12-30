@@ -1,4 +1,4 @@
-package io.casehub.qhorus.p2p.jgroups;
+package io.casehub.qhorus.p2p.core.sync;
 
 import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
 import io.casehub.qhorus.p2p.core.clock.VectorClock;
