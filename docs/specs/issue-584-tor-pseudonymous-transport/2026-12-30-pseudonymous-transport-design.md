@@ -651,7 +651,7 @@ trust capital.
 | Module | Change |
 |--------|--------|
 | `p2p-api` | `TrustPolicy` SPI interface (P2P-native trust gating) |
-| `p2p-core` | `TrustProjection`, `NetworkTrustProjection` as EventLogProjections; new `EventDomain` values or METADATA event types (VOUCH, ATTEST, CAPABILITY_CHALLENGE, CAPABILITY_PROOF, ATTEST_CHALLENGE) |
+| `p2p-core` | New METADATA event types (VOUCH, ATTEST, CAPABILITY_CHALLENGE, CAPABILITY_PROOF, ATTEST_CHALLENGE); trust projections live in `p2p-trust`, not here |
 | `p2p-standalone` | `QhorusPeer.Builder` gains trust configuration; `P2PChannelMetadata` gains `trustFloor` and commitment sizing policy |
 | `p2p-libp2p` | Tor SOCKS5 proxy support in `Libp2pTransport.Builder` |
 | `runtime-core` | `DefaultObligorTrustPolicy` gains P2P-aware path that delegates to `TrustProjection` |
@@ -693,7 +693,7 @@ no framework dependencies.
 
 | Scenario | Setup | Assertion |
 |----------|-------|-----------|
-| Trust bootstrap via open bounty | 2 peers, one creates open bounty, fresh DID claims and fulfills | Fresh DID's trust increases from 0.5 baseline; tier transitions correctly |
+| Trust bootstrap via open bounty | 2 peers, one creates open bounty, fresh DID claims and fulfills | Fresh DID transitions from T0 to T1 after diverse fulfilled bounties; Beta posterior mean rises above T1 threshold |
 | Vouching | T3 peer vouches for T0 peer | Vouchee receives trust seed; voucher trust drops if vouchee misbehaves |
 | Sybil ring detection | 4 DIDs in a closed ring performing fake fulfillments | EigenTrust scores remain near zero (no honest trust flow into ring) |
 | Commitment-proportional gating | T1 DID attempts to claim high-priority COMMAND | Rejected by ObligorTrustPolicy |
