@@ -16,7 +16,9 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.function.Consumer;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QhorusPeerCollectionWiringTest {
 
@@ -90,6 +92,54 @@ class QhorusPeerCollectionWiringTest {
         coll.put("deploy.yaml", "runbook-v1");
         assertEquals("runbook-v1", coll.get("deploy.yaml"));
     }
+
+    @Test
+    void collection_change_for_unknown_collection_does_not_crash() {
+        var msg = new TransportMessage("COLLECTION_CHANGE", new byte[]{1, 2, 3}, "did:key:zSomeone");
+        assertDoesNotThrow(() -> peer.handleIncomingForTest(msg));
+    }
+
+    @Test
+    void collection_change_routes_to_registered_strategy() {
+        var identity   = new Ed25519Identity();
+        var senderPeer = identity.generate();
+        var strategy = new io.casehub.qhorus.p2p.core.collection.GossipReplicationStrategy(
+                new StubTransport(), peer.identity().did(), identity);
+        peer.<String, String>collection("config")
+            .semantic(CollectionSemantic.LAST_WRITE)
+            .store(KeyValueStore.inMemory())
+            .serializer(JsonCollectionSerializer.forType(String.class))
+            .replication(strategy)
+            .audited(false)
+            .build();
+        byte[] value = JsonCollectionSerializer.forType(String.class).serializeValue("test-value");
+        byte[] hash  = io.casehub.qhorus.p2p.core.collection.CollectionChange.computeContentHash(value);
+        var unsigned = new io.casehub.qhorus.p2p.core.collection.CollectionChange(
+                "config", "key1", value, io.casehub.qhorus.p2p.api.collection.ChangeType.PUT,
+                io.casehub.qhorus.p2p.core.clock.HybridLogicalClock.of(1000, 0),
+                senderPeer.did(), hash, new byte[0]);
+        byte[] sig = signBytes(unsigned.signedPayload(), senderPeer);
+        var signed = new io.casehub.qhorus.p2p.core.collection.CollectionChange(
+                "config", "key1", value, io.casehub.qhorus.p2p.api.collection.ChangeType.PUT,
+                io.casehub.qhorus.p2p.core.clock.HybridLogicalClock.of(1000, 0),
+                senderPeer.did(), hash, sig);
+        var envelope = new io.casehub.qhorus.p2p.core.collection.CollectionEnvelope(signed);
+        var msg      = new TransportMessage("COLLECTION_CHANGE", envelope.serialize(), senderPeer.did());
+        peer.handleIncomingForTest(msg);
+        @SuppressWarnings("unchecked")
+    var coll = (io.casehub.qhorus.p2p.api.collection.ReplicatedCollection<String, String>) peer.registeredCollections().get("config");
+    assertEquals("test-value", coll.get("key1"));
+    }
+
+    private byte[] signBytes(byte[] data, io.casehub.qhorus.p2p.api.identity.PeerIdentity p) {
+        try {
+            var sig = java.security.Signature.getInstance("Ed25519");
+            sig.initSign(p.keyPair().getPrivate());
+            sig.update(data);
+            return sig.sign();
+        } catch (Exception e) {throw new RuntimeException(e);}
+    }
+
 
     static class StubTransport implements TransportProvider {
         @Override public void start(PeerInfo p, Consumer<TransportMessage> h) {}

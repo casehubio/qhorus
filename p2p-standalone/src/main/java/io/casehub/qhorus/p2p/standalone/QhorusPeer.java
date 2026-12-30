@@ -136,6 +136,7 @@ public class QhorusPeer {
             };
 
             messageDispatcher.register("GOSSIP_ENVELOPE", this::handleGossipEnvelope);
+            messageDispatcher.register("COLLECTION_CHANGE", this::handleCollectionChange);
             transport.start(localPeer, this::handleIncomingTransport);
 
             discovery.start(localPeer,
@@ -299,6 +300,24 @@ public class QhorusPeer {
             // rejected — invalid envelope, bad signature, broken chain, or un-joined channel
         }
     }
+
+    private void handleCollectionChange(TransportMessage message) {
+        try {
+            var    envelope       = io.casehub.qhorus.p2p.core.collection.CollectionEnvelope.deserialize(message.payload());
+            String collectionName = envelope.change().collectionName();
+            var    strategy       = collectionStrategies.get(collectionName);
+            if (strategy != null) {
+                strategy.handleIncoming(message);
+            }
+        } catch (Exception e) {
+            // corrupt envelope — silently ignore
+        }
+    }
+
+    void handleIncomingForTest(TransportMessage message) {
+        handleIncomingTransport(message);
+    }
+
 
     public static final class Builder {
         private PeerIdentity identity;
