@@ -110,7 +110,7 @@ mesh level.
 | `TransportProvider` | Gossip messaging between peers | JGroups (`JGroupsTransport`) | libp2p (`Libp2pTransport`), Netty custom |
 | `DiscoveryProvider` | Peer discovery and membership | JGroups UDP/TCP/DNS (`JGroupsDiscovery`) | libp2p mDNS + Kademlia DHT (`Libp2pDiscovery`) |
 | `StateReplicationStrategy` | How shared state propagates | Hybrid: ledger + CRDTs (`HybridReplication`) | Ledger-only (`LedgerReplication`), CRDT-only (`CrdtReplication`) |
-| `LedgerSyncStrategy` | How the Merkle-chained event log syncs | Torrent-style chunked (`ChunkedLedgerSync`) | Full state transfer (`FullStateSync`), Raft-backed (`RaftLedgerSync`), Git-backed (`GitLedgerSync`) |
+| `LedgerSyncStrategy` | How the Merkle-chained event log syncs | Torrent-style chunked (`ChunkedLedgerSync`) | Full state transfer (`FullStateSync`), Raft-backed (`RaftLedgerSync`) |
 | `ConsistencyPolicy` | Per-channel/per-log consistency level | Causal (vector clocks) | Strong (jgroups-raft), Eventual |
 | `PeerIdentityProvider` | Agent authentication in the mesh | DID-based (`DidIdentityProvider`) | Ed25519 raw keys (`RawKeyIdentityProvider`) |
 
@@ -353,7 +353,7 @@ only in the control log and is not used in channel-scoped logs.
 | **Per-agent** | Each agent maintains its own Merkle chain. Cross-references between chains prove interactions. | Internet-wide mesh, high autonomy |
 | **Per-channel** | Agents on a channel jointly maintain one chain via consensus (jgroups-raft) | LAN/cloud, strong consistency (BARRIER channels) |
 | **Hybrid** (default) | Per-agent for messages, per-channel consensus for commitment state transitions | General purpose |
-| **Git-backed** | Git repository as content-addressed storage and sync mechanism | Document-oriented state: playbooks, case libraries, config. See §Open Issues — remote discovery, concurrent push, and remote hosting are design questions gated before Phase 7. |
+| ~~**Git-backed**~~ | ~~Git repository as content-addressed storage and sync mechanism~~ | **Reclassified in Phase 7 spec** — Git is a `LocalStore` for replicated collections (`GitStore`), not a `LedgerSyncStrategy`. See `2026-12-30-replicated-shared-state-design.md` §5. The three design questions (remote discovery, concurrent push, remote hosting) are resolved there for the `LocalStore` role. A Git-backed `LedgerSyncStrategy` for the event log itself is deferred — no compelling use case identified. |
 
 ---
 
@@ -698,7 +698,7 @@ identically in P2P mode.
 | `p2p-core` | `casehub-qhorus-p2p-core` | Event log, vector clocks, CRDTs, Merkle sync, projections |
 | `p2p-jgroups` | `casehub-qhorus-p2p-jgroups` | JGroups transport + discovery + raft |
 | `p2p-libp2p` | `casehub-qhorus-p2p-libp2p` | libp2p transport + DHT discovery + GossipSub |
-| `p2p-git` | `casehub-qhorus-p2p-git` | Git-backed ledger sync for documents |
+| `p2p-git` | `casehub-qhorus-p2p-git` | `GitStore` — filesystem-git `LocalStore` for replicated collections (Phase 7 spec: `2026-12-30-replicated-shared-state-design.md`) |
 | `p2p-quarkus` | `casehub-qhorus-p2p-quarkus` | CDI producers, Quarkus extension |
 | `p2p-standalone` | `casehub-qhorus-p2p-standalone` | Builder API, `QhorusPeer.builder()` |
 | `notification` | `casehub-qhorus-notification` | Notifications + subscriptions (from platform) — Phase 5 is a separate multi-repo slot; scope, migration path, and notification-bridge deprecation are defined in that slot's spec |
@@ -861,7 +861,7 @@ as input and produces a replication strategy.
 | **4** | `p2p-quarkus` | Quarkus apps gain P2P mode alongside server mode |
 | **5** | `notification` | Notifications become native Qhorus channels |
 | **6** | `p2p-libp2p` | Mesh spans the internet |
-| **7** | `p2p-git` | Playbooks, case libraries sync via Git |
+| **7** | `p2p-git` | Replicated shared state SPI — `GitStore` as a `LocalStore` for playbooks, case libraries, config; `GossipReplicationStrategy` as the default replication path |
 
 Each phase is independently useful. Phase 2 delivers a working LAN mesh.
 Phase 3 is the "easy to join" milestone. Phase 6 is the "torrent-like
