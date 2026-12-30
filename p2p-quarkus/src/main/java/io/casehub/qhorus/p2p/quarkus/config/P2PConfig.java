@@ -18,4 +18,7 @@ public interface P2PConfig {
 
     @WithDefault("qhorus-p2p")
     String clusterName();
+
+    @WithDefault("5")
+    int convergenceWindowSeconds();
 }
