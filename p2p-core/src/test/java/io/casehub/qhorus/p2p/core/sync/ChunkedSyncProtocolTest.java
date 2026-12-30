@@ -17,14 +17,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ChunkedSyncProtocolTest {
 
-    private ChunkedSyncProtocol protocol;
+    private ChunkedSyncProtocol<EventLogEntry> protocol;
     private Ed25519Identity identityProvider;
     private PeerIdentity agentA;
     private PeerIdentity agentB;
 
     @BeforeEach
     void setUp() {
-        protocol = new ChunkedSyncProtocol();
+        protocol = new ChunkedSyncProtocol<>();
         identityProvider = new Ed25519Identity();
         agentA = identityProvider.generate();
         agentB = identityProvider.generate();

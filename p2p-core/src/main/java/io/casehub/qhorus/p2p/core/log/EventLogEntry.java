@@ -3,6 +3,7 @@ package io.casehub.qhorus.p2p.core.log;
 import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
 import io.casehub.qhorus.p2p.core.clock.VectorClock;
 import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
+import io.casehub.qhorus.p2p.core.sync.Hashable;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -21,7 +22,7 @@ public record EventLogEntry(
         EventDomain domain,
         String eventType,
         String payload
-) {
+) implements Hashable {
     public EventLogEntry {
         signature = signature.clone();
     }

@@ -13,26 +13,26 @@ import java.util.List;
 public class AntiEntropyProtocol {
 
     private final EventLog eventLog;
-    private final ChunkedSyncProtocol syncProtocol;
+    private final ChunkedSyncProtocol<EventLogEntry> syncProtocol;
     private final String localDid;
 
     public AntiEntropyProtocol(EventLog eventLog, String localDid) {
         this.eventLog = eventLog;
-        this.syncProtocol = new ChunkedSyncProtocol();
+        this.syncProtocol = new ChunkedSyncProtocol<>();
         this.localDid = localDid;
     }
 
     public SyncRequest createSyncRequest() {
-        MerkleTree localTree = MerkleTree.of(eventLog.causalOrder());
+        MerkleTree<EventLogEntry> localTree = MerkleTree.of(eventLog.causalOrder());
         return syncProtocol.createRequest(localDid, localTree);
     }
 
-    public SyncResponse handleSyncRequest(SyncRequest request) {
-        MerkleTree localTree = MerkleTree.of(eventLog.causalOrder());
+    public SyncResponse<EventLogEntry> handleSyncRequest(SyncRequest request) {
+        MerkleTree<EventLogEntry> localTree = MerkleTree.of(eventLog.causalOrder());
         return syncProtocol.handleRequest(localDid, localTree, request);
     }
 
-    public int applySyncResponse(SyncResponse response) {
+    public int applySyncResponse(SyncResponse<EventLogEntry> response) {
         int applied = 0;
         for (EventLogEntry entry : response.missingEntries()) {
             try {
@@ -46,7 +46,7 @@ public class AntiEntropyProtocol {
     }
 
     public boolean needsSync(SyncRequest remoteRequest) {
-        MerkleTree localTree = MerkleTree.of(eventLog.causalOrder());
+        MerkleTree<EventLogEntry> localTree = MerkleTree.of(eventLog.causalOrder());
         return !localTree.root().equals(remoteRequest.localRoot());
     }
 }
