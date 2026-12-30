@@ -29,7 +29,7 @@ class GossipReplicationStrategyTest {
         var identity = identityProvider.generate();
         var sent = new AtomicReference<TransportMessage>();
         TransportProvider transport = stubTransport(sent);
-        var strategy = new GossipReplicationStrategy(transport, identity.did());
+        var strategy = new GossipReplicationStrategy(transport, identity.did(), identityProvider);
 
         var change = signedChange("playbooks", "deploy.yaml", "content".getBytes(), identity);
         strategy.propagate(change);
@@ -42,7 +42,7 @@ class GossipReplicationStrategyTest {
     void onReceived_handler_fires_for_valid_change() {
         var identity = identityProvider.generate();
         TransportProvider transport = stubTransport(new AtomicReference<>());
-        var strategy = new GossipReplicationStrategy(transport, identity.did());
+        var strategy = new GossipReplicationStrategy(transport, identity.did(), identityProvider);
         var received = new AtomicReference<CollectionEvent>();
         strategy.onReceived(received::set);
 
@@ -59,7 +59,7 @@ class GossipReplicationStrategyTest {
     void content_hash_mismatch_silently_dropped() {
         var identity = identityProvider.generate();
         TransportProvider transport = stubTransport(new AtomicReference<>());
-        var strategy = new GossipReplicationStrategy(transport, identity.did());
+        var strategy = new GossipReplicationStrategy(transport, identity.did(), identityProvider);
         var received = new AtomicReference<CollectionEvent>();
         strategy.onReceived(received::set);
 
@@ -79,7 +79,7 @@ class GossipReplicationStrategyTest {
     void unknown_message_type_ignored() {
         var identity = identityProvider.generate();
         TransportProvider transport = stubTransport(new AtomicReference<>());
-        var strategy = new GossipReplicationStrategy(transport, identity.did());
+        var strategy = new GossipReplicationStrategy(transport, identity.did(), identityProvider);
         var received = new AtomicReference<CollectionEvent>();
         strategy.onReceived(received::set);
 

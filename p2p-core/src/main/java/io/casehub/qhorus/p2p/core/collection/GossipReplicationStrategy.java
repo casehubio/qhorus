@@ -2,11 +2,14 @@ package io.casehub.qhorus.p2p.core.collection;
 
 import io.casehub.qhorus.p2p.api.collection.CollectionEvent;
 import io.casehub.qhorus.p2p.api.collection.ReplicationStrategy;
+import io.casehub.qhorus.p2p.api.identity.PeerIdentityProvider;
 import io.casehub.qhorus.p2p.api.transport.PeerInfo;
 import io.casehub.qhorus.p2p.api.transport.TransportMessage;
 import io.casehub.qhorus.p2p.api.transport.TransportProvider;
 
 import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.Signature;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -19,11 +22,14 @@ public class GossipReplicationStrategy implements ReplicationStrategy {
 
     private final TransportProvider transport;
     private final String localDid;
+    private final PeerIdentityProvider identityProvider;
     private final List<Consumer<CollectionEvent>> handlers = new CopyOnWriteArrayList<>();
 
-    public GossipReplicationStrategy(TransportProvider transport, String localDid) {
+    public GossipReplicationStrategy(TransportProvider transport, String localDid,
+                                      PeerIdentityProvider identityProvider) {
         this.transport = transport;
         this.localDid = localDid;
+        this.identityProvider = identityProvider;
     }
 
     @Override
@@ -51,6 +57,10 @@ public class GossipReplicationStrategy implements ReplicationStrategy {
                 LOG.warning("Content hash mismatch — dropping change for " + change.key());
                 return;
             }
+            if (!verifySignature(change)) {
+                LOG.warning("Signature verification failed — dropping change from " + change.agentDid());
+                return;
+            }
             handlers.forEach(h -> h.accept(change));
         } catch (Exception e) {
             LOG.warning("Invalid CollectionEnvelope — dropped");
@@ -65,4 +75,19 @@ public class GossipReplicationStrategy implements ReplicationStrategy {
             return false;
         }
     }
+
+    private boolean verifySignature(CollectionChange change) {
+        if (change.signature() == null || change.signature().length == 0) {return false;}
+        PublicKey publicKey = identityProvider.resolvePublicKey(change.agentDid());
+        if (publicKey == null) {return false;}
+        try {
+            Signature sig = Signature.getInstance("Ed25519");
+            sig.initVerify(publicKey);
+            sig.update(change.signedPayload());
+            return sig.verify(change.signature());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
 }
