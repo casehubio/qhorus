@@ -57,6 +57,7 @@
     <module>p2p-api</module>
     <module>p2p-core</module>
     <module>p2p-jgroups</module>
+    <module>p2p-git</module>
     <module>p2p-standalone</module>
     <module>p2p-quarkus</module>
     <module>notifications-inmem-core</module>
