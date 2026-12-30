@@ -368,6 +368,19 @@ public class QhorusPeer {
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException("Failed to auto-derive Libp2pDiscovery", e);
             }
+            try {
+                Class<?> i2pTransportClass = Class.forName("io.casehub.qhorus.p2p.i2p.I2pTransport");
+                if (i2pTransportClass.isInstance(transport)) {
+                    Class<?> i2pDiscoveryClass = Class.forName("io.casehub.qhorus.p2p.i2p.I2pDiscovery");
+                    return (DiscoveryProvider) i2pDiscoveryClass
+                                                       .getConstructor(i2pTransportClass)
+                                                       .newInstance(transport);
+                }
+            } catch (ClassNotFoundException e) {
+                // I2P not on classpath
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Failed to auto-derive I2pDiscovery", e);
+            }
             throw new IllegalArgumentException(
                     "No DiscoveryProvider set and cannot auto-derive one for transport type: " +
                     transport.getClass().getName());
