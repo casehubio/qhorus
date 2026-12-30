@@ -286,10 +286,37 @@ Each semantic maps to a CRDT with specific persistence requirements:
 The `LocalStore` persists CRDT state as an opaque `byte[]` sidecar alongside
 the projected value. The sidecar is keyed by the same key as the value, with a
 `.crdt` suffix for `FolderStore` (e.g., `deploy-checklist.yaml.crdt`) and a
-separate map entry for `KeyValueStore`. When applying an incoming
-`CollectionEvent`, `GossipReplicationStrategy` reads the current CRDT sidecar,
-merges the incoming delta using the appropriate CRDT's `merge()` method, writes
-the updated CRDT sidecar, then writes the projected value via `LocalStore.write()`.
+separate map entry for `KeyValueStore`.
+
+**Write ordering:** When applying an incoming `CollectionEvent`,
+`GossipReplicationStrategy` reads the current CRDT sidecar, merges the incoming
+delta using the appropriate CRDT's `merge()` method, and writes the updated
+CRDT sidecar. The sidecar is the **single durable write** and the source of
+truth. The projected value (what `LocalStore.read(key)` returns) is derived
+from the sidecar on each read. For `FolderStore`, the sidecar write uses
+write-to-temp + atomic rename (POSIX `rename(2)`) to prevent partial writes
+on crash. If the process crashes after sidecar write, the projected value
+is re-derived from the sidecar on next read — no inconsistency is possible.
+
+**Canonical sidecar serialization:** Anti-entropy compares Merkle tree roots
+built over `(key, SHA-256(crdtState))` leaves. Two peers with logically
+identical CRDT state must produce byte-identical sidecar serializations —
+otherwise anti-entropy perpetually detects false divergence, triggering
+unnecessary state transfer on every cycle and preventing `onConverged` from
+firing.
+
+The existing CRDT implementations use `Map.copyOf()` and `Set.copyOf()`,
+which do not guarantee iteration order. `CrdtSidecarSerializer` enforces
+canonical byte ordering:
+
+- **Maps** (`OrSet.elements`, `PnCounter.increments/decrements`): keys
+  serialized in lexicographic order of their string representation
+- **Sets** (`GSet.elements`, OrSet UUID tags): elements serialized in
+  lexicographic order of their string representation
+- **Numeric values** (`PnCounter` counters): big-endian fixed-width encoding
+
+Two peers that arrive at the same logical CRDT state via different merge
+paths produce identical sidecar bytes and identical Merkle tree roots.
 
 After restart, a peer reads CRDT sidecars from its `LocalStore` and rebuilds
 in-memory CRDT state. Anti-entropy syncs changes that arrived during downtime.
@@ -298,12 +325,16 @@ fully preserved — no divergence after restart.
 
 **Transport delta encoding:** `CollectionChange.value` carries the CRDT delta
 state serialized as bytes, not necessarily the projected application value.
-For `LAST_WRITE`, the delta IS the full value (plus HLC). For `APPEND`, the
-delta is the new element being added (a single GSet entry). For `COLLECT`,
-the delta is the specific mutation (a UUID-tagged add or remove for OrSet).
-Applying the same delta twice is idempotent by CRDT design: LwwRegister
-merges to the max HLC; GSet ignores duplicate elements; OrSet unions
-identical UUID tag sets (a no-op). This means epidemic gossip's natural
+For `LAST_WRITE`, `CollectionChange.value` contains **only the application
+value bytes** — the HLC timestamp and agentDid tiebreaker travel in the
+separate `CollectionChange.hlc` and `CollectionChange.agentDid` fields, not
+embedded in `value`. This ensures `contentHash = SHA-256(value)` matches
+`SHA-256(localStore.read(key))` for LAST_WRITE (see §6 "Hash contract").
+For `APPEND`, the delta is the new element being added (a single GSet entry).
+For `COLLECT`, the delta is the specific mutation (a UUID-tagged add or remove
+for OrSet). Applying the same delta twice is idempotent by CRDT design:
+LwwRegister merges to the max HLC; GSet ignores duplicate elements; OrSet
+unions identical UUID tag sets (a no-op). This means epidemic gossip's natural
 multi-delivery is handled implicitly by CRDT merge — no separate
 deduplication layer is needed.
 
@@ -770,18 +801,50 @@ boolean isOwnCommit = agentDid.equals(localPeerDid);
 // only the original author posts the DATA event
 ```
 
-**Crash-recovery:** If the writing peer (Peer A) crashes after committing
-locally but before posting the DATA event to the event log, the accountability
-record is never created. This is an acknowledged gap: GitStore does not provide
-exactly-once DATA event posting across crashes. For collections that require
-guaranteed audit trails, use gossip-replicated `FolderStore` (where the DATA
-event is posted atomically with the write, before gossip).
+**Crash-time audit gap:** Every audited GitStore write has a window between
+local commit (step 3) and DATA event posting where a crash loses the
+accountability record entirely — the commit exists in Git but no event log
+entry is ever created. This window is in-process (typically sub-millisecond)
+but nonzero, and it affects ALL audited GitStore collections, not just edge
+cases. GitStore does not provide exactly-once DATA event posting across
+crashes. For collections that require guaranteed audit trails, use
+gossip-replicated `FolderStore` (where the DATA event is posted atomically
+with the write, before gossip).
 
 **Externally-authored commits:** When a human pushes directly to the Git remote
-(e.g., via GitHub UI), the first GitStore peer to detect the commit posts a
-DATA event with `agentDid = "EXTERNAL_GIT"` and includes the Git commit hash in
-the payload. Subsequent GitStore peers that see the same commit check the event
-log (by Git commit hash) before posting and suppress if already recorded.
+(e.g., via GitHub UI), the commit's author email does not match any mesh peer's
+`<agentDid>@qhorus-p2p` convention. The detecting GitStore peer posts a DATA
+event using **its own DID** as the entry-level `agentDid` (required for
+signature verification and chain continuity — `EventLog.verify()` calls
+`identityProvider.resolvePublicKey(entry.agentDid())`, which fails for
+non-DID strings). The original author attribution goes in the event **payload**:
+
+```json
+{
+  "collection": "compliance-templates",
+  "key": "policy.yaml",
+  "contentHash": "abc123...",
+  "changeType": "PUT",
+  "gitCommitHash": "def456...",
+  "originalAuthor": "jane@example.com",
+  "externalCommit": true
+}
+```
+
+The `externalCommit: true` flag distinguishes "peer X detected an external
+write" from "peer X authored this write." An auditor reading the event log
+sees: entry signed by Peer B's DID (who detected it), payload says the actual
+Git author was `jane@example.com`.
+
+**Duplicate suppression for external commits:** Multiple GitStore peers may
+detect the same external commit simultaneously and race to post a DATA event.
+To prevent duplicate audit records: the GitStore peer with the
+**lexicographically lowest DID** among all GitStore peers for this collection
+is the designated poster for external commits. Other peers suppress. This is
+deterministic — all peers agree on who posts without coordination, using the
+subscriber list from the mesh control log. If the designated peer is offline,
+the next-lowest DID peer posts after a configurable grace period (default:
+one fetch interval, 30s).
 
 The event includes the Git commit hash as well as the content hash — linking
 the event log audit trail to Git's own history.
@@ -1007,7 +1070,7 @@ collection. The old `LocalStore` data is not transferred.
 | Cross-mesh collection sharing — can two meshes share a collection? | Federation |
 | Mesh-level audit policy — override per-collection audited flag by naming pattern or sensitivity label | Governance (tracked: #583) |
 | CHANNEL_CREATED payload versioning — existing pipe-delimited format needs versioning for future extensibility | Governance, mesh evolution (tracked: #584) |
-| GitStore exactly-once DATA event on crash — writer posts DATA event but may crash before it's persisted | Accountability, GitStore reliability |
+| GitStore crash-time audit gap — every audited GitStore write has a window (between local commit and DATA event posting) where a crash loses the accountability record entirely; affects ALL audited GitStore collections, not just edge cases | Accountability, GitStore reliability |
 
 ---
 
