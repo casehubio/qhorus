@@ -12,6 +12,9 @@ import io.casehub.qhorus.p2p.api.collection.ReplicationStrategy;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
 import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
 import io.casehub.qhorus.p2p.core.clock.VectorClock;
+import io.casehub.qhorus.p2p.core.crdt.GSet;
+import io.casehub.qhorus.p2p.core.crdt.LwwRegister;
+import io.casehub.qhorus.p2p.core.crdt.OrSet;
 import io.casehub.qhorus.p2p.core.log.EventDomain;
 import io.casehub.qhorus.p2p.core.log.EventLog;
 import io.casehub.qhorus.p2p.core.log.EventLogEntry;
@@ -40,6 +43,8 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
     private final EventLog eventLog;
     private final List<CollectionListener<K, V>> listeners = new CopyOnWriteArrayList<>();
     private final AtomicLong sequence = new AtomicLong(0);
+    private final java.util.concurrent.ConcurrentHashMap<K, HybridLogicalClock> lastWriteHlcs = new java.util.concurrent.ConcurrentHashMap<>();
+
     private volatile boolean inLocalWrite = false;
 
     ReplicatedCollectionImpl(CollectionDescriptor descriptor, LocalStore<K, V> store,
@@ -72,6 +77,7 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
         byte[] valueBytes = serializer.serializeValue(value);
         String keyStr = serializer.serializeKey(key);
         var hlc = HybridLogicalClock.of(System.currentTimeMillis(), 0);
+        lastWriteHlcs.put(key, hlc);
         byte[] contentHash = CollectionChange.computeContentHash(valueBytes);
 
         postAuditEvent(keyStr, contentHash, ChangeType.PUT, hlc);
@@ -133,13 +139,56 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
         K key = serializer.deserializeKey(event.key());
         if (event.changeType() == ChangeType.DELETE) {
             store.remove(key);
+            lastWriteHlcs.remove(key);
             notifyListeners(key, null, ChangeOrigin.REMOTE);
-        } else {
-            V value = serializer.deserializeValue(event.value());
-            store.write(key, value);
-            notifyListeners(key, value, ChangeOrigin.REMOTE);
+            return;
         }
+        V incomingValue = serializer.deserializeValue(event.value());
+        V existingValue = store.read(key);
+        V mergedValue   = mergeBySemantics(key, existingValue, incomingValue, event);
+        inLocalWrite = true;
+        try {store.write(key, mergedValue);} finally {inLocalWrite = false;}
+        notifyListeners(key, mergedValue, ChangeOrigin.REMOTE);
     }
+
+    void handleRemoteChangeForTest(CollectionEvent event) {
+        handleRemoteChange(event);
+    }
+
+    @SuppressWarnings("unchecked")
+    private V mergeBySemantics(K key, V existingValue, V incomingValue, CollectionEvent event) {
+        if (existingValue == null) {return incomingValue;}
+        return switch (descriptor.semantic()) {
+            case LAST_WRITE -> mergeLww(key, existingValue, incomingValue, event);
+            case COLLECT -> (V) mergeOrSet((byte[]) existingValue, (byte[]) incomingValue);
+            case APPEND -> (V) mergeGSet((byte[]) existingValue, (byte[]) incomingValue);
+        };
+    }
+
+    private V mergeLww(K key, V existingValue, V incomingValue, CollectionEvent event) {
+        HybridLogicalClock existingHlc = lastWriteHlcs.getOrDefault(key, HybridLogicalClock.of(0, 0));
+        HybridLogicalClock incomingHlc = (event instanceof CollectionChange cc) ? cc.hlc() : HybridLogicalClock.of(0, 0);
+        var                existingReg = new LwwRegister<>(existingValue, existingHlc, identity.did());
+        var                incomingReg = new LwwRegister<>(incomingValue, incomingHlc, event.agentDid());
+        var                merged      = existingReg.merge(incomingReg);
+        if (merged == incomingReg) {
+            lastWriteHlcs.put(key, incomingHlc);
+        }
+        return merged.value();
+    }
+
+    private byte[] mergeGSet(byte[] existingBytes, byte[] incomingBytes) {
+        GSet<String> existing = CrdtSidecarSerializer.deserializeGSet(existingBytes);
+        GSet<String> incoming = CrdtSidecarSerializer.deserializeGSet(incomingBytes);
+        return CrdtSidecarSerializer.serializeGSet(existing.merge(incoming));
+    }
+
+    private byte[] mergeOrSet(byte[] existingBytes, byte[] incomingBytes) {
+        OrSet<String> existing = CrdtSidecarSerializer.deserializeOrSet(existingBytes);
+        OrSet<String> incoming = CrdtSidecarSerializer.deserializeOrSet(incomingBytes);
+        return CrdtSidecarSerializer.serializeOrSet(existing.merge(incoming));
+    }
+
 
     private void notifyListeners(K key, V value, ChangeOrigin origin) {
         for (var listener : listeners) {
