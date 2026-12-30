@@ -78,6 +78,14 @@
 | `qhorus-rest-spring` | `casehub-qhorus-rest-spring` | Spring REST controllers for qhorus domain. |
 | `spring-integration-test` | `casehub-qhorus-spring-integration-test` | Spring Boot composition gate -- E2E `@SpringBootTest`. |
 | `examples` | (multi-module) | `@QuarkusTest` integration examples: `type-system/` (CI, no model), `normative-layout/` (CI, no model), `agent-communication/` (requires `-Pwith-llm-examples` + Jlama). |
+| **P2P subsystem** | | |
+| `p2p-api` | `casehub-qhorus-p2p-api` | Pure Java SPI interfaces for P2P transport, discovery, replication, and identity. |
+| `p2p-core` | `casehub-qhorus-p2p-core` | Framework-neutral P2P primitives -- event log, vector clocks, CRDTs, Merkle sync, gossip envelope, GossipAdapter, AntiEntropyProtocol. |
+| `p2p-jgroups` | `casehub-qhorus-p2p-jgroups` | JGroups-based `TransportProvider` and `DiscoveryProvider` for LAN/cloud meshes. |
+| `p2p-libp2p` | `casehub-qhorus-p2p-libp2p` | libp2p-based `TransportProvider` and `DiscoveryProvider` for internet-wide meshes. GossipSub topic-per-channel, Kademlia DHT bootstrap, Noise encryption. |
+| `p2p-git` | `casehub-qhorus-p2p-git` | `GitStore` -- filesystem-git `LocalStore` for replicated collections. |
+| `p2p-standalone` | `casehub-qhorus-p2p-standalone` | Builder API for standalone P2P agents -- `QhorusPeer.builder()`, no CDI required. |
+| `p2p-quarkus` | `casehub-qhorus-p2p-quarkus` | CDI producers, Quarkus extension, health checks, metrics for P2P mode. |
 
 ### API Interface Taxonomy
 
