@@ -525,10 +525,23 @@ The default path is Section 4: gossip-replicated `FolderStore` or
 ### Write path
 
 1. Agent calls `put("template.yaml", content)`
-2. `GitStore` writes the file to the working tree
-3. Commits locally (auto-commit on each write, or batched via `flush()`)
-4. Pushes to the configured remote
-5. Fires `onChanged` to local listeners
+2. `GitStore` writes the file to the working tree on the peer's
+   DID-namespaced branch (`refs/peers/<base58-agentDid>/main`)
+3. Commits locally with agent DID encoded in the commit author email
+   (convention: `<agentDid>@qhorus-p2p`) — see §6 for attribution
+4. **Fires `onChanged` to local listeners immediately** — the write is
+   locally durable at this point (committed to the peer's branch)
+5. Asynchronously pushes to the configured remote
+6. If push succeeds: no further action
+7. If push fails: fires `onPushFailed(key, cause)` to listeners; the commit
+   remains local and is retried on the next write or on `triggerSync()`
+
+**`onChanged` fires on local commit (step 4), not on successful push.**
+GitStore provides local durability immediately. Remote durability is async.
+Consumers that require remote confirmation before proceeding must listen for
+the absence of `onPushFailed`. This decoupling is intentional: blocking
+`onChanged` on remote push would couple local write latency to network
+availability, which is unacceptable for locally-consistent writes.
 
 ### Read path (sync)
 
@@ -549,20 +562,33 @@ to the same file, the collection's `CollectionSemantic` determines resolution:
   pulls and discards its version on the next fetch). Single-writer deployments
   avoid this entirely.
 - **APPEND**: use branch-per-peer (each peer writes to its own named branch,
-  e.g. `peer/<agentDid-short>`). A designated merge node (or CI) periodically
-  merges all peer branches into `main`. This is safe because APPEND never
-  discards — merge brings both sides in. No push conflicts possible since
-  each peer owns its branch exclusively.
+  e.g. `refs/peers/<base58-agentDid>/main`). A periodic reconciliation process
+  on each peer merges all peer branches into `main`. This is safe because
+  APPEND never discards — merge brings both sides in. No push conflicts
+  possible since each peer owns its branch exclusively.
 - **COLLECT**: treat the collection file as a set document (JSON array or
   YAML list). Use branch-per-peer (same as APPEND). The merge combines by
   set union — Git's 3-way merge handles non-overlapping set additions without
-  conflict markers. Overlapping additions are idempotent (OR-Set semantics:
-  the same element appearing in both branches is kept once after merge).
+  conflict markers. Overlapping additions are idempotent.
 
 The `APPEND` and `COLLECT` branch-per-peer strategy eliminates push conflicts
 by design. `LAST_WRITE` with force-push-and-retry bounds conflict to two peers
 contending for the same key; the retry window is small (fetch, detect conflict,
 force-push) and bounded by the fetch interval.
+
+**Conflict surfacing:** When Git's 3-way merge produces unresolvable conflict
+markers (possible only for `LAST_WRITE` if HLC comparison fails, e.g. due to
+corrupt metadata), `GitStore` does NOT write conflicted content to the
+application-visible state:
+
+- `get(key)` on a conflicted key throws `CollectionConflictException`
+- `tryGet(key)` returns `Optional.empty()`
+- `onConflict(key)` fires on all listeners
+- The conflicted working-tree file is quarantined to `.conflicts/<key>` for
+  human inspection
+
+Consumers must implement `CollectionListener.onConflict()` for `LAST_WRITE`
+GitStore collections if they require deterministic write semantics.
 
 ### Mesh notification bridge
 
@@ -678,7 +704,17 @@ configuration.
 4. Any peer can verify: content hash in the event log matches the content
    in the local store
 
-### Self-replicating stores
+### Durability requirement for audited collections
+
+Audited collections must use a durable `LocalStore` (FolderStore, DatabaseStore,
+or GitStore). The audit chain records content hashes; an auditor verifying "did
+agent X write this playbook?" compares the hash in the event log against the
+content in the local store. If the local store is ephemeral
+(`KeyValueStore.inMemory()`), content is destroyed on restart, making the hash
+reference in the event log unverifiable. Builder validation enforces this — see
+§3 "Builder validation rules."
+
+### GitStore attribution — writer DID encoding
 
 DATA events for self-replicating stores are posted by **the writing peer only**
 — the peer that called `put(key, value)` and committed to Git. When other
@@ -686,12 +722,31 @@ GitStore peers fetch and detect the same upstream commits, they do NOT post
 additional DATA events. This prevents duplicate audit records when multiple
 peers share the same Git remote.
 
-For externally-authored commits (e.g. a human pushes directly to the Git
-remote via GitHub web UI without going through the mesh), the first GitStore
-peer to detect the commit posts a DATA event with `agentDid = EXTERNAL_GIT`
-and includes the Git commit hash in the payload. Subsequent GitStore peers
-that see the same commit check the event log (by Git commit hash) before
-posting and suppress if already recorded.
+**DID encoding convention:** Each peer encodes its DID in the git commit author
+email field: `<agentDid>@qhorus-p2p`. When Peer B detects Peer A's commit
+during fetch, it identifies the commit as authored by Peer A (via the author
+email) and suppresses any DATA event posting — the DATA event was already
+posted by Peer A at write time. Peer B's own DID never appears as the
+`agentDid` for a write it did not make.
+
+```java
+String agentDid = gitCommit.authorEmail().replace("@qhorus-p2p", "");
+boolean isOwnCommit = agentDid.equals(localPeerDid);
+// only the original author posts the DATA event
+```
+
+**Crash-recovery:** If the writing peer (Peer A) crashes after committing
+locally but before posting the DATA event to the event log, the accountability
+record is never created. This is an acknowledged gap: GitStore does not provide
+exactly-once DATA event posting across crashes. For collections that require
+guaranteed audit trails, use gossip-replicated `FolderStore` (where the DATA
+event is posted atomically with the write, before gossip).
+
+**Externally-authored commits:** When a human pushes directly to the Git remote
+(e.g., via GitHub UI), the first GitStore peer to detect the commit posts a
+DATA event with `agentDid = "EXTERNAL_GIT"` and includes the Git commit hash in
+the payload. Subsequent GitStore peers that see the same commit check the event
+log (by Git commit hash) before posting and suppress if already recorded.
 
 The event includes the Git commit hash as well as the content hash — linking
 the event log audit trail to Git's own history.
@@ -853,6 +908,26 @@ event — it is per-peer configuration. All peers must agree on name, semantic,
 and serializer (so byte[] encoding is compatible); each peer independently
 chooses its own `LocalStore` and `ReplicationStrategy`.
 
+**Payload format:** `COLLECTION_CREATED` uses a **versioned JSON payload** to
+support forward-compatible evolution (the existing `CHANNEL_CREATED` uses an
+unversioned `name|semantic` pipe-delimited format that cannot be extended
+without breaking old peers; that issue is tracked separately in #584):
+
+```json
+{
+  "v": 1,
+  "name": "compliance-templates",
+  "semantic": "APPEND",
+  "serializerType": "canonical-json",
+  "audited": true
+}
+```
+
+Peers parse `COLLECTION_CREATED` payloads with lenient JSON — unknown fields are
+ignored. Peers that encounter `v > 1` log a warning and apply best-effort
+parsing using known fields. Breaking format changes (fields renamed or removed)
+increment `v` and are gated by mesh-wide version negotiation (future).
+
 **Concurrent create resolution:** Two peers may simultaneously post
 `COLLECTION_CREATED` events for the same collection name without causal
 ordering. Resolution rule: **HLC-first-wins**, identical to the
@@ -894,6 +969,9 @@ collection. The old `LocalStore` data is not transferred.
 | Binary delta encoding — when does delta beat full replacement? | GossipReplicationStrategy optimisation |
 | Collection access control — who can write to a collection? | Governance, trust model |
 | Cross-mesh collection sharing — can two meshes share a collection? | Federation |
+| Mesh-level audit policy — override per-collection audited flag by naming pattern or sensitivity label | Governance (tracked: #583) |
+| CHANNEL_CREATED payload versioning — existing pipe-delimited format needs versioning for future extensibility | Governance, mesh evolution (tracked: #584) |
+| GitStore exactly-once DATA event on crash — writer posts DATA event but may crash before it's persisted | Accountability, GitStore reliability |
 
 ---
 
