@@ -15,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ReplicatedCollectionImplTest {
 
+    private static final CollectionSerializer<String, byte[]> BYTE_SERIALIZER = JsonCollectionSerializer.forType(byte[].class);
     private PeerIdentity identity;
 
     @BeforeEach
@@ -28,6 +29,7 @@ class ReplicatedCollectionImplTest {
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(KeyValueStore.inMemory())
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .audited(false)
                 .build();
         collection.put("key1", "value1".getBytes());
@@ -40,6 +42,7 @@ class ReplicatedCollectionImplTest {
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(KeyValueStore.inMemory())
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .audited(false)
                 .build();
         assertThat(collection.tryGet("missing")).isEmpty();
@@ -51,6 +54,7 @@ class ReplicatedCollectionImplTest {
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(KeyValueStore.inMemory())
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .audited(false)
                 .build();
         collection.put("key1", "value1".getBytes());
@@ -64,6 +68,7 @@ class ReplicatedCollectionImplTest {
                 .semantic(CollectionSemantic.APPEND)
                 .store(KeyValueStore.inMemory())
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .audited(false)
                 .build();
         assertThat(collection.descriptor().name()).isEqualTo("playbooks");
@@ -130,6 +135,7 @@ class ReplicatedCollectionImplTest {
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(KeyValueStore.inMemory())
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .audited(false)
                 .build();
         var received = new AtomicReference<ChangeOrigin>();
@@ -144,6 +150,7 @@ class ReplicatedCollectionImplTest {
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(KeyValueStore.inMemory())
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .audited(false)
                 .build();
         var count = new AtomicInteger(0);
@@ -160,6 +167,7 @@ class ReplicatedCollectionImplTest {
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(KeyValueStore.inMemory())
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .audited(false)
                 .build();
         var reached = new AtomicBoolean(false);

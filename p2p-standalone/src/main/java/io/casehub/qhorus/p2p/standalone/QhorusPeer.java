@@ -19,7 +19,10 @@ import io.casehub.qhorus.p2p.core.mesh.ChannelRegistry;
 import io.casehub.qhorus.p2p.core.peer.DeparturePolicy;
 import io.casehub.qhorus.p2p.core.peer.PeerLifecycle;
 import io.casehub.qhorus.p2p.core.peer.PeerState;
+import io.casehub.qhorus.p2p.core.collection.CollectionBuilder;
+import io.casehub.qhorus.p2p.core.mesh.CollectionRegistry;
 import io.casehub.qhorus.p2p.core.transport.GossipEnvelope;
+import io.casehub.qhorus.p2p.core.transport.MessageDispatcher;
 import io.casehub.qhorus.p2p.standalone.channel.P2PChannel;
 import io.casehub.qhorus.p2p.standalone.channel.P2PChannelMetadata;
 import io.casehub.qhorus.p2p.standalone.enforcement.P2PProtocolEnforcer;
@@ -61,8 +64,8 @@ public class QhorusPeer {
 
     private final Map<String, EventLog> channelLogs = new ConcurrentHashMap<>();
     private final Map<String, P2PChannel> channels = new ConcurrentHashMap<>();
-    private final io.casehub.qhorus.p2p.core.transport.MessageDispatcher messageDispatcher = new io.casehub.qhorus.p2p.core.transport.MessageDispatcher();
-    private final io.casehub.qhorus.p2p.core.mesh.CollectionRegistry collectionRegistry;
+    private final MessageDispatcher messageDispatcher = new MessageDispatcher();
+    private final CollectionRegistry collectionRegistry;
     private BiConsumer<String, EventLogEntry> broadcaster;
     private ScheduledExecutorService scheduler;
 
@@ -79,7 +82,7 @@ public class QhorusPeer {
                 DeparturePolicy.defaults());
         this.controlLog = new EventLog(identityProvider);
         this.channelRegistry = new ChannelRegistry(controlLog);
-        this.collectionRegistry = new io.casehub.qhorus.p2p.core.mesh.CollectionRegistry(controlLog);
+        this.collectionRegistry = new CollectionRegistry(controlLog);
         this.enforcer = new P2PProtocolEnforcer(protocols != null ? protocols : Map.of());
     }
 
@@ -203,8 +206,8 @@ public class QhorusPeer {
         return channelRegistry.allChannels();
     }
 
-    public <K, V> io.casehub.qhorus.p2p.core.collection.CollectionBuilder<K, V> collection(String name) {
-        return io.casehub.qhorus.p2p.core.collection.CollectionBuilder.<K, V>named(name)
+    public <K, V> CollectionBuilder<K, V> collection(String name) {
+        return CollectionBuilder.<K, V>named(name)
                 .identity(peerIdentity)
                 .eventLog(controlLog);
     }

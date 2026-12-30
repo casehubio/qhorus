@@ -68,7 +68,7 @@ public class CollectionBuilder<K, V> {
         if (store.isSelfReplicating() && replication != null)
             throw new IllegalStateException("self-replicating stores handle their own sync — explicit replication creates double-sync");
         if (serializer == null)
-            serializer = (CollectionSerializer<K, V>) JsonCollectionSerializer.forType(byte[].class);
+            throw new IllegalStateException("serializer is required — use JsonCollectionSerializer.forType(YourType.class) or provide a custom CollectionSerializer");
         var descriptor = new CollectionDescriptor(name, semantic, audited);
         return new ReplicatedCollectionImpl<>(descriptor, store, replication, serializer, identity, eventLog);
     }

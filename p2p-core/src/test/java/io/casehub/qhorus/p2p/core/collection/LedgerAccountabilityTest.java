@@ -15,6 +15,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class LedgerAccountabilityTest {
 
+    private static final io.casehub.qhorus.p2p.api.collection.CollectionSerializer<String, byte[]> BYTE_SERIALIZER = JsonCollectionSerializer.forType(byte[].class);
+
     private Ed25519Identity identityProvider;
     private PeerIdentity identity;
     private EventLog eventLog;
@@ -32,6 +34,7 @@ class LedgerAccountabilityTest {
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(FolderStore.at(tempDir))
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .eventLog(eventLog)
                 .audited(true)
                 .build();
@@ -48,6 +51,7 @@ class LedgerAccountabilityTest {
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(FolderStore.at(tempDir))
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .eventLog(eventLog)
                 .audited(true)
                 .build();
@@ -64,6 +68,7 @@ class LedgerAccountabilityTest {
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(KeyValueStore.inMemory())
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .eventLog(eventLog)
                 .audited(false)
                 .build();
@@ -77,6 +82,7 @@ class LedgerAccountabilityTest {
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(FolderStore.at(tempDir))
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .eventLog(eventLog)
                 .audited(true)
                 .build();
@@ -92,6 +98,7 @@ class LedgerAccountabilityTest {
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(FolderStore.at(tempDir))
                 .identity(identity)
+                .serializer(BYTE_SERIALIZER)
                 .eventLog(eventLog)
                 .audited(true)
                 .build();

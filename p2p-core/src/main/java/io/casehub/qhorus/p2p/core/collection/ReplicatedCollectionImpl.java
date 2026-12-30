@@ -1,6 +1,14 @@
 package io.casehub.qhorus.p2p.core.collection;
 
-import io.casehub.qhorus.p2p.api.collection.*;
+import io.casehub.qhorus.p2p.api.collection.ChangeOrigin;
+import io.casehub.qhorus.p2p.api.collection.ChangeType;
+import io.casehub.qhorus.p2p.api.collection.CollectionDescriptor;
+import io.casehub.qhorus.p2p.api.collection.CollectionEvent;
+import io.casehub.qhorus.p2p.api.collection.CollectionListener;
+import io.casehub.qhorus.p2p.api.collection.CollectionSerializer;
+import io.casehub.qhorus.p2p.api.collection.LocalStore;
+import io.casehub.qhorus.p2p.api.collection.ReplicatedCollection;
+import io.casehub.qhorus.p2p.api.collection.ReplicationStrategy;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
 import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
 import io.casehub.qhorus.p2p.core.clock.VectorClock;
@@ -9,10 +17,6 @@ import io.casehub.qhorus.p2p.core.log.EventLog;
 import io.casehub.qhorus.p2p.core.log.EventLogEntry;
 import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
 
-import java.io.ByteArrayOutputStream;
-import java.io.DataOutputStream;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
 import java.security.Signature;
@@ -36,6 +40,7 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
     private final EventLog eventLog;
     private final List<CollectionListener<K, V>> listeners = new CopyOnWriteArrayList<>();
     private final AtomicLong sequence = new AtomicLong(0);
+    private volatile boolean inLocalWrite = false;
 
     ReplicatedCollectionImpl(CollectionDescriptor descriptor, LocalStore<K, V> store,
                              ReplicationStrategy replication, CollectionSerializer<K, V> serializer,
@@ -51,7 +56,7 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
             replication.onReceived(this::handleRemoteChange);
         }
         store.registerChangeListener((k, v) -> {
-            if (store.isSelfReplicating()) {
+            if (store.isSelfReplicating() && !inLocalWrite) {
                 notifyListeners(k, v, ChangeOrigin.EXTERNAL);
             }
         });
@@ -59,7 +64,9 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
 
     @Override
     public void put(K key, V value) {
-        store.write(key, value);
+        inLocalWrite = true;
+        try { store.write(key, value); }
+        finally { inLocalWrite = false; }
         notifyListeners(key, value, ChangeOrigin.LOCAL);
 
         byte[] valueBytes = serializer.serializeValue(value);
@@ -70,8 +77,9 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
         postAuditEvent(keyStr, contentHash, ChangeType.PUT, hlc);
 
         if (replication != null) {
-            byte[] signedPayload = buildSignedPayload(descriptor.name(), keyStr, valueBytes, ChangeType.PUT, hlc);
-            byte[] signature = sign(signedPayload, identity.keyPair().getPrivate());
+            var unsigned = new CollectionChange(descriptor.name(), keyStr, valueBytes, ChangeType.PUT,
+                    hlc, identity.did(), contentHash, new byte[0]);
+            byte[] signature = sign(unsigned.signedPayload(), identity.keyPair().getPrivate());
             var change = new CollectionChange(descriptor.name(), keyStr, valueBytes, ChangeType.PUT,
                     hlc, identity.did(), contentHash, signature);
             replication.propagate(change);
@@ -90,7 +98,9 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
 
     @Override
     public void delete(K key) {
-        store.remove(key);
+        inLocalWrite = true;
+        try { store.remove(key); }
+        finally { inLocalWrite = false; }
         notifyListeners(key, null, ChangeOrigin.LOCAL);
 
         String keyStr = serializer.serializeKey(key);
@@ -100,8 +110,9 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
         postAuditEvent(keyStr, contentHash, ChangeType.DELETE, hlc);
 
         if (replication != null) {
-            byte[] signedPayload = buildSignedPayload(descriptor.name(), keyStr, new byte[0], ChangeType.DELETE, hlc);
-            byte[] signature = sign(signedPayload, identity.keyPair().getPrivate());
+            var unsigned = new CollectionChange(descriptor.name(), keyStr, new byte[0], ChangeType.DELETE,
+                    hlc, identity.did(), contentHash, new byte[0]);
+            byte[] signature = sign(unsigned.signedPayload(), identity.keyPair().getPrivate());
             var change = new CollectionChange(descriptor.name(), keyStr, new byte[0], ChangeType.DELETE,
                     hlc, identity.did(), contentHash, signature);
             replication.propagate(change);
@@ -166,23 +177,6 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
             sb.append(String.format("%02x", b));
         }
         return sb.toString();
-    }
-
-    private static byte[] buildSignedPayload(String collectionName, String key, byte[] value,
-                                             ChangeType changeType, HybridLogicalClock hlc) {
-        try (var bos = new ByteArrayOutputStream(); var dos = new DataOutputStream(bos)) {
-            dos.writeUTF(collectionName);
-            dos.writeUTF(key);
-            dos.writeInt(value.length);
-            dos.write(value);
-            dos.writeUTF(changeType.name());
-            dos.writeLong(hlc.physicalMs());
-            dos.writeInt(hlc.logicalCounter());
-            dos.flush();
-            return bos.toByteArray();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 
     private static byte[] sign(byte[] data, PrivateKey key) {

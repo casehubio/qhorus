@@ -5,6 +5,7 @@ import io.casehub.qhorus.p2p.api.transport.DiscoveryProvider;
 import io.casehub.qhorus.p2p.api.transport.PeerInfo;
 import io.casehub.qhorus.p2p.api.transport.TransportMessage;
 import io.casehub.qhorus.p2p.api.transport.TransportProvider;
+import io.casehub.qhorus.p2p.core.collection.JsonCollectionSerializer;
 import io.casehub.qhorus.p2p.core.collection.KeyValueStore;
 import io.casehub.qhorus.p2p.core.identity.Ed25519Identity;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,7 @@ class QhorusPeerCollectionTest {
         var collection = peer.<String, byte[]>collection("config")
                 .semantic(CollectionSemantic.LAST_WRITE)
                 .store(KeyValueStore.inMemory())
+                .serializer(JsonCollectionSerializer.forType(byte[].class))
                 .audited(false)
                 .build();
         collection.put("key", "value".getBytes());
@@ -62,6 +64,7 @@ class QhorusPeerCollectionTest {
         var collection = peer.<String, byte[]>collection("playbooks")
                 .semantic(CollectionSemantic.APPEND)
                 .store(KeyValueStore.inMemory())
+                .serializer(JsonCollectionSerializer.forType(byte[].class))
                 .audited(false)
                 .build();
         assertEquals("playbooks", collection.descriptor().name());
