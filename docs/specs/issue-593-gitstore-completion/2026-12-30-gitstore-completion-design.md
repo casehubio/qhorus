@@ -85,9 +85,13 @@ field, populated via `registerCollectionListener(CollectionListener)`.
 This is distinct from the `BiConsumer` list (the `LocalStore` contract).
 
 When `asyncPush()` catches an exception, it iterates
-`collectionListeners` and calls `onPushFailed(key, cause)` for the key
-that triggered the push. The key is captured by the `asyncPush` call
-site (the write method passes it).
+`collectionListeners` and calls `onPushFailed(key, cause)`. Two cases:
+
+- **After `write(key, value)`:** the key is known — fire for that key.
+- **After `triggerSync()`:** the push covers all pending commits. Track
+  unpushed keys in a `Set<String> pendingPushKeys` (added on write,
+  cleared on successful push). On failure, fire `onPushFailed` for
+  each key in the set.
 
 ### 2.4 Fetch read path
 
