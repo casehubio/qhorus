@@ -4,5 +4,5 @@ import io.casehub.qhorus.api.channel.ChannelSemantic;
 
 public interface ConsistencyPolicy {
 
-    StateReplicationStrategy strategyFor(ChannelSemantic semantic);
+    ChannelMergeStrategy strategyFor(ChannelSemantic semantic);
 }
