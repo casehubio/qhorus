@@ -399,9 +399,10 @@ by `CollectionSemantic` within `ReplicatedCollection`.
 | `LocalStore.registerChangeListener` fired (self-replicating store detected external change, e.g. Git fetch with no mesh-originated author) | `EXTERNAL` |
 
 For GitStore: a `registerChangeListener` callback is classified as `REMOTE`
-when the change's `agentDid` matches a known mesh peer, and `EXTERNAL` when
-it corresponds to a commit authored outside the mesh (the `EXTERNAL_GIT`
-sentinel from §6).
+when the commit's author email matches a known mesh peer's
+`<agentDid>@qhorus-p2p` convention, and `EXTERNAL` when the author email
+does not match any mesh peer (indicating a commit authored outside the mesh —
+see §6 "Externally-authored commits").
 
 ---
 
@@ -880,6 +881,8 @@ state where the overhead is not justified.
 |------|---------------|
 | `CollectionChange` | Full change record implementing `CollectionEvent`, with HLC and contentHash |
 | `CollectionEnvelope` | Transport wrapper for `CollectionChange` over `"COLLECTION_CHANGE"` message type |
+| `CrdtSidecarSerializer` | Canonical byte serialization for CRDT state — deterministic ordering for anti-entropy Merkle comparison |
+| `MessageDispatcher` | Transport routing — dispatches `"GOSSIP_ENVELOPE"` to `GossipAdapter`, `"COLLECTION_CHANGE"` to collection registry |
 
 ### Renamed existing interfaces
 
