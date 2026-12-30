@@ -11,6 +11,7 @@ import io.casehub.qhorus.p2p.core.identity.Ed25519Identity;
 import io.casehub.qhorus.p2p.core.log.*;
 import io.casehub.qhorus.p2p.core.mesh.ChannelRegistry;
 import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
+import io.casehub.qhorus.p2p.core.transport.GossipAdapter;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
 import org.junit.jupiter.api.*;
 
