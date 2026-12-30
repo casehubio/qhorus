@@ -500,6 +500,55 @@ A2A endpoints are opt-in via `casehub.qhorus.a2a.enabled=true`.
 
 ---
 
+## Trust Model (P2P Mode)
+
+### Trust Tiers
+
+Pseudonymous peers earn trust through fulfilled commitments. Each DID builds a
+`TrustVector` across four dimensions (competence, reliability, integrity,
+availability), mapped to a tier:
+
+| Tier | Minimum Score | Meaning |
+|------|--------------|---------|
+| T0 | — | Zero interactions, unknown |
+| T1 | 0.2 | Basic engagement demonstrated |
+| T2 | 0.5 | Consistently reliable |
+| T3 | 0.8 | Highly trusted |
+| T4 | 0.95 | Established reputation |
+
+### Configuring Trust
+
+```java
+QhorusPeer peer = QhorusPeer.builder()
+    .identity(identity)
+    .transport(transport)
+    .trustConfig(TrustTierConfig.defaults())
+    .defaultTrustFloor(TrustTier.T1)
+    .build();
+```
+
+Channels can override the default floor:
+
+```java
+var metadata = new P2PChannelMetadata("high-value", ChannelSemantic.APPEND,
+    List.of(), Set.of(), Set.of(), List.of(), TrustTier.T2);
+P2PChannel channel = peer.createChannel("high-value", metadata);
+```
+
+### Anonymous Transport
+
+For network anonymity, use `I2pTransport` (requires an I2P router with SAM bridge):
+
+```java
+I2pTransport transport = I2pTransport.builder()
+    .samHost("127.0.0.1")
+    .samPort(7656)
+    .tunnelLength(3)
+    .build();
+```
+
+---
+
 ## Configuration
 
 ### Named Datasource Requirement

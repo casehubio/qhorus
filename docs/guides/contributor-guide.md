@@ -83,8 +83,10 @@
 | `p2p-core` | `casehub-qhorus-p2p-core` | Framework-neutral P2P primitives -- event log, vector clocks, CRDTs, Merkle sync, gossip envelope, GossipAdapter, AntiEntropyProtocol. |
 | `p2p-jgroups` | `casehub-qhorus-p2p-jgroups` | JGroups-based `TransportProvider` and `DiscoveryProvider` for LAN/cloud meshes. |
 | `p2p-libp2p` | `casehub-qhorus-p2p-libp2p` | libp2p-based `TransportProvider` and `DiscoveryProvider` for internet-wide meshes. GossipSub topic-per-channel, Kademlia DHT bootstrap, Noise encryption. |
+| `p2p-trust` | `casehub-qhorus-p2p-trust` | Trust computation -- BetaReputation, TrustProjection, NetworkTrustProjection (EigenTrust), P2PTrustPolicy, VouchPolicy. Pure Java, no CDI. |
+| `p2p-i2p` | `casehub-qhorus-p2p-i2p` | I2P anonymous transport via SAM v3 bridge -- `I2pTransport` and `I2pDiscovery` for pseudonymous meshes. |
 | `p2p-git` | `casehub-qhorus-p2p-git` | `GitStore` -- filesystem-git `LocalStore` for replicated collections. |
-| `p2p-standalone` | `casehub-qhorus-p2p-standalone` | Builder API for standalone P2P agents -- `QhorusPeer.builder()`, no CDI required. |
+| `p2p-standalone` | `casehub-qhorus-p2p-standalone` | Builder API for standalone P2P agents -- `QhorusPeer.builder()`, no CDI required. Trust wiring via `trustConfig()` and `defaultTrustFloor()`. |
 | `p2p-quarkus` | `casehub-qhorus-p2p-quarkus` | CDI producers, Quarkus extension, health checks, metrics for P2P mode. |
 
 ### API Interface Taxonomy
