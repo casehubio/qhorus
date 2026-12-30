@@ -10,17 +10,17 @@ import io.casehub.qhorus.p2p.api.transport.TransportMessage;
 import io.casehub.qhorus.p2p.api.transport.TransportProvider;
 import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
 import io.casehub.qhorus.p2p.core.clock.VectorClock;
+import io.casehub.qhorus.p2p.core.collection.CollectionBuilder;
 import io.casehub.qhorus.p2p.core.identity.Ed25519Identity;
 import io.casehub.qhorus.p2p.core.log.EventDomain;
 import io.casehub.qhorus.p2p.core.log.EventLog;
 import io.casehub.qhorus.p2p.core.log.EventLogEntry;
 import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
 import io.casehub.qhorus.p2p.core.mesh.ChannelRegistry;
+import io.casehub.qhorus.p2p.core.mesh.CollectionRegistry;
 import io.casehub.qhorus.p2p.core.peer.DeparturePolicy;
 import io.casehub.qhorus.p2p.core.peer.PeerLifecycle;
 import io.casehub.qhorus.p2p.core.peer.PeerState;
-import io.casehub.qhorus.p2p.core.collection.CollectionBuilder;
-import io.casehub.qhorus.p2p.core.mesh.CollectionRegistry;
 import io.casehub.qhorus.p2p.core.transport.GossipEnvelope;
 import io.casehub.qhorus.p2p.core.transport.MessageDispatcher;
 import io.casehub.qhorus.p2p.standalone.channel.P2PChannel;
@@ -302,13 +302,26 @@ public class QhorusPeer {
                 if (jGroupsTransportClass.isInstance(transport)) {
                     Class<?> jGroupsDiscoveryClass = Class.forName("io.casehub.qhorus.p2p.jgroups.JGroupsDiscovery");
                     return (DiscoveryProvider) jGroupsDiscoveryClass
-                            .getConstructor(jGroupsTransportClass)
-                            .newInstance(transport);
+                                                       .getConstructor(jGroupsTransportClass)
+                                                       .newInstance(transport);
                 }
             } catch (ClassNotFoundException e) {
                 // JGroups not on classpath
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException("Failed to auto-derive JGroupsDiscovery", e);
+            }
+            try {
+                Class<?> libp2pTransportClass = Class.forName("io.casehub.qhorus.p2p.libp2p.Libp2pTransport");
+                if (libp2pTransportClass.isInstance(transport)) {
+                    Class<?> libp2pDiscoveryClass = Class.forName("io.casehub.qhorus.p2p.libp2p.Libp2pDiscovery");
+                    return (DiscoveryProvider) libp2pDiscoveryClass
+                                                       .getConstructor(libp2pTransportClass)
+                                                       .newInstance(transport);
+                }
+            } catch (ClassNotFoundException e) {
+                // libp2p not on classpath
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Failed to auto-derive Libp2pDiscovery", e);
             }
             throw new IllegalArgumentException(
                     "No DiscoveryProvider set and cannot auto-derive one for transport type: " +
