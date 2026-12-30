@@ -99,7 +99,8 @@ The collection SPI is split across two modules following the existing p2p-api/p2
 ```java
 interface ReplicatedCollection<K, V> {
     void put(K key, V value);
-    V get(K key);
+    V get(K key);                      // throws CollectionConflictException if key is in conflict
+    Optional<V> tryGet(K key);         // returns Optional.empty() if key absent or in conflict
     void delete(K key);
     void subscribe(CollectionListener<K, V> listener);
     CollectionDescriptor descriptor();
@@ -132,8 +133,15 @@ interface CollectionEvent {
     ChangeType changeType();    // PUT | DELETE
     String agentDid();
     byte[] contentHash();       // SHA-256 of value bytes
-    byte[] signature();         // Ed25519 sign(collectionName+key+value+changeType, agentKey)
+    byte[] signedPayload();     // concatenation of all signed fields (see below)
+    byte[] signature();         // Ed25519 sign(signedPayload(), agentKey)
 }
+// signedPayload() returns: collectionName + key + value + changeType + hlcBytes.
+// HLC is included in the signed data even though CollectionEvent does not expose
+// it as a typed field — the raw bytes are embedded in signedPayload() by the
+// CollectionChange implementation. Verifiers call:
+//   Ed25519.verify(event.signedPayload(), event.signature(), resolveKey(event.agentDid()))
+// No need to reconstruct signed fields from individual accessors.
 
 interface ReplicationStrategy {
     void propagate(CollectionEvent event);
@@ -153,6 +161,13 @@ interface CollectionListener<K, V> {
     // received in the last N seconds (configurable, default 5s). Advisory only.
     default void onConverged(K key, V lastKnownValue) {}
     default void onPeerSynced(PeerInfo peer) {}
+    // Fires when an unresolvable merge conflict is detected (e.g. Git 3-way merge
+    // failure). Key is quarantined — get() throws, tryGet() returns empty.
+    default void onConflict(K key) {}
+    // Fires when a self-replicating store fails to push a local commit to the
+    // remote. The write is locally durable but not yet remotely replicated.
+    // Never fires for gossip-replicated stores.
+    default void onPushFailed(K key, Exception cause) {}
 }
 ```
 
@@ -257,16 +272,16 @@ while all GitStore peers are offline. See §5 for the full bridge protocol.
 Collections use CRDTs for conflict resolution. The CRDT state — not the
 projected value — must be persisted in the `LocalStore` across restarts.
 Losing CRDT internal state causes divergence: an `OrSet` that loses its
-UUID tombstone map cannot distinguish "element never added" from "element
-added then removed," breaking convergence with peers that hold the full history.
+UUID tag map cannot reconstruct the correct element membership after merge
+with peers that hold the full tag history.
 
 Each semantic maps to a CRDT with specific persistence requirements:
 
 | Semantic | CRDT | What must be persisted | What `get()` returns |
 |----------|------|------------------------|----------------------|
 | `LAST_WRITE` | `LwwRegister<V>` | value + HLC timestamp + agentDid tiebreaker | value with highest HLC |
-| `APPEND` | `OrSet<V>` | full element-to-UUID-tags map (including tombstones — entries with empty tag sets for removed elements) | `lookup()` — elements with non-empty tag sets |
-| `COLLECT` | `PnCounter` | per-agentId increment vector + per-agentId decrement vector | `value()` — net count |
+| `APPEND` | `GSet<V>` | full element set (grow-only — append never removes) | all elements (insertion order by HLC) |
+| `COLLECT` | `OrSet<V>` | full element-to-UUID-tags map (removed elements are absent — no tombstones; `remove()` deletes the entry entirely) | `lookup()` — elements present in the map (add-wins: a concurrent `add` on another peer restores a removed element after merge) |
 
 The `LocalStore` persists CRDT state as an opaque `byte[]` sidecar alongside
 the projected value. The sidecar is keyed by the same key as the value, with a
@@ -278,18 +293,19 @@ the updated CRDT sidecar, then writes the projected value via `LocalStore.write(
 
 After restart, a peer reads CRDT sidecars from its `LocalStore` and rebuilds
 in-memory CRDT state. Anti-entropy syncs changes that arrived during downtime.
-For `APPEND`/`COLLECT` semantics, the tombstone and counter history is fully
-preserved — no divergence after restart.
+For `APPEND`/`COLLECT` semantics, the element set and UUID tag map are
+fully preserved — no divergence after restart.
 
 **Transport delta encoding:** `CollectionChange.value` carries the CRDT delta
 state serialized as bytes, not necessarily the projected application value.
-For `LAST_WRITE`, the delta IS the value (plus HLC). For `APPEND`/`COLLECT`,
-the delta is the specific mutation (the UUID-tagged add for OrSet, the per-agent
-vector increment for PnCounter). Applying the same delta twice is idempotent
-by CRDT design: LwwRegister merges to the max HLC; OrSet unions identical UUID
-tag sets (a no-op); PnCounter takes max per-agent vectors. This means epidemic
-gossip's natural multi-delivery is handled implicitly by CRDT merge — no
-separate deduplication layer is needed.
+For `LAST_WRITE`, the delta IS the full value (plus HLC). For `APPEND`, the
+delta is the new element being added (a single GSet entry). For `COLLECT`,
+the delta is the specific mutation (a UUID-tagged add or remove for OrSet).
+Applying the same delta twice is idempotent by CRDT design: LwwRegister
+merges to the max HLC; GSet ignores duplicate elements; OrSet unions
+identical UUID tag sets (a no-op). This means epidemic gossip's natural
+multi-delivery is handled implicitly by CRDT merge — no separate
+deduplication layer is needed.
 
 ### Builder validation rules
 
@@ -587,8 +603,9 @@ application-visible state:
 - The conflicted working-tree file is quarantined to `.conflicts/<key>` for
   human inspection
 
-Consumers must implement `CollectionListener.onConflict()` for `LAST_WRITE`
-GitStore collections if they require deterministic write semantics.
+Consumers should override `CollectionListener.onConflict()` for `LAST_WRITE`
+GitStore collections if they require deterministic write semantics. The
+default no-op implementation silently ignores conflicts.
 
 ### Mesh notification bridge
 
@@ -688,21 +705,39 @@ The event log stays lightweight; the data lives in the collection's
 ### Hash contract
 
 `CollectionChange.contentHash` and `EventLogEntry.payload.contentHash` are
-identical for the same write: both are `SHA-256(value bytes)` where
-`value bytes` is the raw `byte[]` after serialization (the bytes as stored in
-`LocalStore` and transmitted in `CollectionChange`). An auditor correlates
-records by: `sha256(localStore.read(key)) == eventLogEntry.payload.contentHash`.
-Both records always use SHA-256; there is no per-collection hash algorithm
-configuration.
+identical for the same write: both are `SHA-256(CollectionChange.value)` —
+the raw `byte[]` transmitted in the `CollectionChange`. Both records always
+use SHA-256; there is no per-collection hash algorithm configuration.
+
+**What the hash covers by semantic:**
+
+| Semantic | `CollectionChange.value` contains | `contentHash` is hash of |
+|----------|-----------------------------------|--------------------------|
+| `LAST_WRITE` | Full value bytes | Full value (= projected state) |
+| `APPEND` | GSet entry (single element being appended) | The appended element |
+| `COLLECT` | OrSet delta (UUID-tagged add or remove) | The delta |
+
+**Auditor verification by semantic:**
+
+- **LAST_WRITE:** `sha256(localStore.read(key)) == contentHash` — the
+  projected value IS the latest write, so the hash matches the stored value
+  directly.
+- **APPEND/COLLECT:** The auditor verifies "agent X submitted delta D" by
+  matching `contentHash` against the `CollectionChange` that was gossiped.
+  The auditor cannot verify against `localStore.read(key)` directly because
+  the projected value incorporates multiple deltas from multiple agents. To
+  verify the full projected state, the auditor replays all deltas for the key
+  and confirms each against its event log entry.
 
 ### Accountability chain
 
-1. Agent writes to collection → content hash computed
+1. Agent writes to collection → content hash of the delta computed
 2. DATA event posted to event log → signed with agent's DID, hash-chained
 3. Event gossips to all peers (event log replication, not collection
    replication)
-4. Any peer can verify: content hash in the event log matches the content
-   in the local store
+4. Any peer can verify: for LAST_WRITE, content hash matches current value
+   in local store; for APPEND/COLLECT, each delta's hash matches its event
+   log entry (see "Hash contract" above for per-semantic verification)
 
 ### Durability requirement for audited collections
 
@@ -774,6 +809,7 @@ state where the overhead is not justified.
 | `CollectionDescriptor` | Metadata — name, CollectionSemantic, audited flag |
 | `CollectionSemantic` | Conflict resolution enum: LAST_WRITE, COLLECT, APPEND |
 | `ChangeOrigin` | Enum: LOCAL, REMOTE, EXTERNAL — passed to `CollectionListener.onChanged` |
+| `CollectionConflictException` | Thrown by `get()` when key is in an unresolvable conflict state |
 
 ### New types (in `p2p-core`)
 
