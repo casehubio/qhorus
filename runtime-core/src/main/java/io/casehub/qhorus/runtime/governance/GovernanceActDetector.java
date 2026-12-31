@@ -3,14 +3,13 @@ package io.casehub.qhorus.runtime.governance;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.casehub.platform.api.nlp.ConfidenceScore;
+import io.casehub.platform.api.nlp.ResolvedStep;
 import io.casehub.qhorus.api.governance.GovernanceActMatch;
 import io.casehub.qhorus.api.message.MessageType;
 import io.casehub.qhorus.api.spi.DispatchAdvisory;
 import io.casehub.qhorus.api.spi.Severity;
 import io.casehub.qhorus.api.spi.SuggestedAction;
 import io.casehub.qhorus.api.store.CommitmentReader;
-
-import io.casehub.platform.api.nlp.ResolvedStep;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -145,21 +144,22 @@ public class GovernanceActDetector {
         if (sessionReporter == null || !sessionReporter.isAvailable() || content == null) {
             return;
         }
-        List<ResolvedStep> steps = new ArrayList<>();
+        LinkedHashMap<String, ResolvedStep> deduped = new LinkedHashMap<>();
         for (DispatchAdvisory a : advisories) {
             Object name = a.evidence().get("template_name");
-            Object ns = a.evidence().get("template_namespace");
+            Object ns   = a.evidence().get("template_namespace");
             if (name == null || ns == null || "unmatched".equals(name)) {
                 continue;
             }
-            @SuppressWarnings("unchecked")
-            Map<String, String> fields = Map.of();
-            var intent = new io.casehub.platform.api.nlp.AtomicIntent(
-                    name.toString(), ns.toString(), java.util.Set.of());
-            steps.add(new ResolvedStep(intent, content, fields));
+            String key = ns + ":" + name;
+            if (!deduped.containsKey(key)) {
+                var intent = new io.casehub.platform.api.nlp.AtomicIntent(
+                        name.toString(), ns.toString(), java.util.Set.of());
+                deduped.put(key, new ResolvedStep(intent, content, Map.of()));
+            }
         }
-        if (steps.size() >= 2) {
-            sessionReporter.reportIfMultiAct("governance", content, steps);
+        if (deduped.size() >= 2) {
+            sessionReporter.reportIfMultiAct("governance", content, List.copyOf(deduped.values()));
         }
     }
 
