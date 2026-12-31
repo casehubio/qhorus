@@ -1,5 +1,8 @@
 package io.casehub.qhorus.p2p.git;
 
+import io.casehub.qhorus.p2p.api.collection.ChangeOrigin;
+import io.casehub.qhorus.p2p.api.collection.CollectionConflictException;
+import io.casehub.qhorus.p2p.api.collection.CollectionListener;
 import io.casehub.qhorus.p2p.api.collection.CollectionSemantic;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
 import io.casehub.qhorus.p2p.core.identity.Ed25519Identity;
@@ -17,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class GitStoreTest {
 
@@ -249,6 +253,61 @@ class GitStoreTest {
         store.startFetching(1);
         store.startFetching(1);
         store.close();
+    }
+
+    @Test
+    void last_write_higher_hlc_wins() throws Exception {
+        Path bareDir = tempDir.resolve("bare");
+        Git.init().setDirectory(bareDir.toFile()).setBare(true).call();
+        String bareUrl = bareDir.toUri().toString();
+
+        Path dirA      = tempDir.resolve("repoA");
+        Path dirB      = tempDir.resolve("repoB");
+        var  identityB = new Ed25519Identity().generate();
+
+        var storeA = GitStore.repo(dirA, bareUrl, identity, CollectionSemantic.LAST_WRITE);
+        var storeB = GitStore.repo(dirB, bareUrl, identityB, CollectionSemantic.LAST_WRITE);
+        try {
+            storeA.write("config.yaml", "from-A".getBytes());
+            Thread.sleep(50);
+            storeB.write("config.yaml", "from-B".getBytes());
+            Thread.sleep(3000);
+
+            storeA.triggerSync();
+            Thread.sleep(500);
+
+            assertThat(storeA.read("config.yaml")).isEqualTo("from-B".getBytes());
+        } finally {
+            storeA.close();
+            storeB.close();
+        }
+    }
+
+    @Test
+    void read_quarantined_key_throws_conflict_exception() {
+        var store = GitStore.localOnly(tempDir, identity, CollectionSemantic.LAST_WRITE);
+        store.write("key1", "content".getBytes());
+        store.quarantineForTest("key1");
+        assertThatThrownBy(() -> store.read("key1"))
+                .isInstanceOf(CollectionConflictException.class);
+    }
+
+    @Test
+    void onConflict_fires_for_quarantined_key() {
+        var store          = GitStore.localOnly(tempDir, identity, CollectionSemantic.LAST_WRITE);
+        var conflictedKeys = new CopyOnWriteArrayList<String>();
+        store.registerCollectionListener(new CollectionListener<String, byte[]>() {
+            @Override
+            public void onChanged(String key, byte[] value, ChangeOrigin origin) {}
+
+            @Override
+            public void onConflict(String key) {
+                conflictedKeys.add(key);
+            }
+        });
+        store.write("key1", "content".getBytes());
+        store.quarantineForTest("key1");
+        assertThat(conflictedKeys).contains("key1");
     }
 
 

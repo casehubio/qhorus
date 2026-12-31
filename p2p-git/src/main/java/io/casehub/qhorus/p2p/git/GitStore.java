@@ -1,9 +1,11 @@
 package io.casehub.qhorus.p2p.git;
 
+import io.casehub.qhorus.p2p.api.collection.CollectionConflictException;
 import io.casehub.qhorus.p2p.api.collection.CollectionListener;
 import io.casehub.qhorus.p2p.api.collection.CollectionSemantic;
 import io.casehub.qhorus.p2p.api.collection.LocalStore;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
+import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
 import io.casehub.qhorus.p2p.core.identity.Base58Btc;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
@@ -16,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -39,8 +42,11 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
     private final    ReentrantLock                            gitLock             = new ReentrantLock();
     private final    List<CollectionListener<String, byte[]>> collectionListeners = new CopyOnWriteArrayList<>();
     private final    Set<String>                              pendingPushKeys     = ConcurrentHashMap.newKeySet();
+    private final    Map<String, HybridLogicalClock>          localHlcMap         = new ConcurrentHashMap<>();
+    private final    Set<String>                              conflictedKeys      = ConcurrentHashMap.newKeySet();
     private volatile ScheduledExecutorService                 executor;
     private volatile boolean                                  closed              = false;
+    private          HybridLogicalClock                       hlc                 = HybridLogicalClock.of(0, 0);
 
     private GitStore(Path workingDir, Git git, PeerIdentity identity, CollectionSemantic semantic,
                      String remoteUrl, int convergenceWindowSeconds) {
@@ -130,26 +136,18 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
 
         gitLock.lock();
         try {
-            var repo = git.getRepository();
-            var refs = repo.getRefDatabase().getRefsByPrefix("refs/remotes/origin/");
+            var    repo         = git.getRepository();
+            var    refs         = repo.getRefDatabase().getRefsByPrefix("refs/remotes/origin/");
+            String myPeerBranch = peerBranchName();
+
             for (Ref ref : refs) {
-                try (var revWalk = new org.eclipse.jgit.revwalk.RevWalk(repo);
-                     var treeWalk = new org.eclipse.jgit.treewalk.TreeWalk(repo)) {
-                    var commit = revWalk.parseCommit(ref.getObjectId());
-                    treeWalk.addTree(commit.getTree());
-                    treeWalk.setRecursive(true);
-                    while (treeWalk.next()) {
-                        String path      = treeWalk.getPathString();
-                        var    loader    = repo.open(treeWalk.getObjectId(0));
-                        byte[] content   = loader.getBytes();
-                        Path   localFile = workingDir.resolve(path);
-                        byte[] existing  = Files.exists(localFile) ? Files.readAllBytes(localFile) : null;
-                        if (!java.util.Arrays.equals(content, existing)) {
-                            Files.createDirectories(localFile.getParent());
-                            Files.write(localFile, content);
-                            listeners.forEach(l -> l.accept(path, content));
-                        }
-                    }
+                String refName = ref.getName();
+                if (refName.endsWith(myPeerBranch)) {continue;}
+
+                if (semantic == CollectionSemantic.LAST_WRITE) {
+                    mergeLastWrite(repo, ref);
+                } else {
+                    mergeDefault(repo, ref);
                 }
             }
         } catch (IOException e) {
@@ -159,10 +157,135 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
         }
     }
 
+    private void mergeLastWrite(org.eclipse.jgit.lib.Repository repo, Ref remotePeerRef) throws IOException {
+        try (var revWalk = new org.eclipse.jgit.revwalk.RevWalk(repo)) {
+            var tipCommit = revWalk.parseCommit(remotePeerRef.getObjectId());
+
+            try (var treeWalk = new org.eclipse.jgit.treewalk.TreeWalk(repo)) {
+                treeWalk.addTree(tipCommit.getTree());
+                treeWalk.setRecursive(true);
+                while (treeWalk.next()) {
+                    String path    = treeWalk.getPathString();
+                    byte[] content = repo.open(treeWalk.getObjectId(0)).getBytes();
+
+                    HybridLogicalClock remoteHlc = null;
+                    String             remoteDid = null;
+                    try {
+                        for (var commit : git.log().add(remotePeerRef.getObjectId()).addPath(path).setMaxCount(1).call()) {
+                            var parsed = parseHlcFromMessage(commit.getShortMessage());
+                            if (parsed != null) {
+                                remoteHlc = parsed.hlc();
+                                remoteDid = extractDid(commit.getAuthorIdent().getEmailAddress());
+                            }
+                        }
+                    } catch (GitAPIException e) {
+                        LOG.log(Level.WARNING, "Failed to find commit for " + path, e);
+                    }
+
+                    HybridLogicalClock localHlc = localHlcMap.get(path);
+                    boolean            remoteWins;
+
+                    if (localHlc == null) {
+                        remoteWins = true;
+                    } else if (remoteHlc == null) {
+                        byte[] existing = Files.exists(workingDir.resolve(path)) ? Files.readAllBytes(workingDir.resolve(path)) : null;
+                        if (!java.util.Arrays.equals(content, existing)) {
+                            quarantine(path);
+                        }
+                        continue;
+                    } else {
+                        int cmp = remoteHlc.compareTo(localHlc);
+                        if (cmp > 0) {
+                            remoteWins = true;
+                        } else if (cmp == 0) {
+                            remoteWins = remoteDid != null && remoteDid.compareTo(identity.did()) > 0;
+                        } else {
+                            remoteWins = false;
+                        }
+                    }
+
+                    if (remoteWins) {
+                        Path   localFile = workingDir.resolve(path);
+                        byte[] existing  = Files.exists(localFile) ? Files.readAllBytes(localFile) : null;
+                        if (!java.util.Arrays.equals(content, existing)) {
+                            Files.createDirectories(localFile.getParent());
+                            Files.write(localFile, content);
+                            if (remoteHlc != null) {
+                                localHlcMap.put(path, remoteHlc);
+                                hlc = hlc.receive(remoteHlc, System.currentTimeMillis());
+                            }
+                            final byte[] c = content;
+                            listeners.forEach(l -> l.accept(path, c));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void mergeDefault(org.eclipse.jgit.lib.Repository repo, Ref ref) throws IOException {
+        try (var revWalk = new org.eclipse.jgit.revwalk.RevWalk(repo);
+             var treeWalk = new org.eclipse.jgit.treewalk.TreeWalk(repo)) {
+            var commit = revWalk.parseCommit(ref.getObjectId());
+            treeWalk.addTree(commit.getTree());
+            treeWalk.setRecursive(true);
+            while (treeWalk.next()) {
+                String path      = treeWalk.getPathString();
+                var    loader    = repo.open(treeWalk.getObjectId(0));
+                byte[] content   = loader.getBytes();
+                Path   localFile = workingDir.resolve(path);
+                byte[] existing  = Files.exists(localFile) ? Files.readAllBytes(localFile) : null;
+                if (!java.util.Arrays.equals(content, existing)) {
+                    Files.createDirectories(localFile.getParent());
+                    Files.write(localFile, content);
+                    listeners.forEach(l -> l.accept(path, content));
+                }
+            }
+        }
+    }
+
+    private void quarantine(String key) {
+        conflictedKeys.add(key);
+        for (var listener : collectionListeners) {
+            try {
+                listener.onConflict(key);
+            } catch (Exception e) {
+                LOG.log(Level.WARNING, "onConflict listener threw", e);
+            }
+        }
+    }
+
+    void quarantineForTest(String key) {
+        quarantine(key);
+    }
+
+    private record ParsedHlc(String key, HybridLogicalClock hlc) {}
+
+    static ParsedHlc parseHlcFromMessage(String message) {
+        if (!message.startsWith("put: ")) {return null;}
+        int hlcIdx = message.lastIndexOf(" hlc=");
+        if (hlcIdx < 0) {return null;}
+        String   key    = message.substring(5, hlcIdx);
+        String   hlcStr = message.substring(hlcIdx + 5);
+        String[] parts  = hlcStr.split(":");
+        if (parts.length != 2) {return null;}
+        try {
+            long physicalMs     = Long.parseLong(parts[0]);
+            int  logicalCounter = Integer.parseInt(parts[1]);
+            return new ParsedHlc(key, HybridLogicalClock.of(physicalMs, logicalCounter));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     @Override
     public void write(String key, byte[] value) {
         gitLock.lock();
         try {
+            hlc = hlc.send(System.currentTimeMillis());
+            localHlcMap.put(key, hlc);
+            conflictedKeys.remove(key);
+
             Path target = workingDir.resolve(key);
             Path temp   = Files.createTempFile(workingDir, key, ".tmp");
             Files.write(temp, value);
@@ -170,7 +293,7 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
             git.add().addFilepattern(key).call();
             git.commit()
                .setAuthor(identity.did(), identity.did() + "@qhorus-p2p")
-               .setMessage("put: " + key)
+               .setMessage("put: " + key + " hlc=" + hlc.physicalMs() + ":" + hlc.logicalCounter())
                .call();
             listeners.forEach(l -> l.accept(key, value));
             if (remoteUrl != null) {
@@ -188,6 +311,19 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
 
     @Override
     public byte[] read(String key) {
+        if (conflictedKeys.contains(key)) {
+            throw new CollectionConflictException(key);
+        }
+        Path file = workingDir.resolve(key);
+        if (!Files.exists(file)) {return null;}
+        try {
+            return Files.readAllBytes(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    byte[] readInternal(String key) {
         Path file = workingDir.resolve(key);
         if (!Files.exists(file)) {return null;}
         try {
@@ -208,6 +344,8 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
                    .setAuthor(identity.did(), identity.did() + "@qhorus-p2p")
                    .setMessage("delete: " + key)
                    .call();
+                localHlcMap.remove(key);
+                conflictedKeys.remove(key);
                 listeners.forEach(l -> l.accept(key, null));
             }
         } catch (GitAPIException e) {
