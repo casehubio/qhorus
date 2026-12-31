@@ -22,7 +22,6 @@
 | `websocket-observer` | `casehub-qhorus-websocket-observer` | Optional -- `WebSocketMessageObserver` (scope: `CLUSTER`); push via `WebSocketConnectionRegistry`; catch-up replay via `lastEventId`; activates by classpath. |
 | `webhook-observer` | `casehub-qhorus-webhook-observer` | Optional -- `WebhookMessageObserver` (scope: `CLUSTER`); JPA-persisted registrations; HMAC-SHA256 signing; `CredentialResolver` SPI; activates by classpath. |
 | `agent-card-signing` | `casehub-qhorus-agent-card-signing` | Optional -- `JwsAgentCardSigner` implements `AgentCardSigner` SPI; JWS Ed25519 signing via JCA native crypto; Nimbus JOSE+JWT for JWK/JWS data structures; `BindingVerificationObserver` (@ObservesAsync); `IdentityVerificationTrustDecorator` (@Decorator TrustScoreSource); activates by classpath. |
-| `notification-bridge` | `casehub-qhorus-notification-bridge` | Optional -- commitment lifecycle to platform subscription engine via `SubscribableEvent`; `QhorusObligationEvent` with Kind enum. |
 | `postgres-broadcaster` | `casehub-qhorus-postgres-broadcaster` | Optional -- `PostgresChannelActivityBroadcaster` for cross-node delivery via PostgreSQL LISTEN/NOTIFY; exponential backoff reconnection. |
 | `a2a-protocol` | `casehub-a2a-protocol` | Google A2A protocol Layer 0 types -- `JsonRpcRequest`, `A2ATask`, `A2AMessage`, `A2APart`, `AgentCard`. Pure Java. |
 | `a2a-outbound` | `casehub-qhorus-a2a-outbound` | Optional -- routes channel messages to external A2A agents via delivery pump; credential resolution; startup recovery. |
