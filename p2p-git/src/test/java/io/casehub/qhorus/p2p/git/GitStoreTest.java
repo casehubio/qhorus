@@ -162,5 +162,23 @@ class GitStoreTest {
         }
     }
 
+    @Test
+    void push_failure_fires_onPushFailed() throws Exception {
+        var store      = GitStore.repo(tempDir, "file:///nonexistent/remote", identity, CollectionSemantic.LAST_WRITE);
+        var failedKeys = new CopyOnWriteArrayList<String>();
+        store.registerCollectionListener(new io.casehub.qhorus.p2p.api.collection.CollectionListener<>() {
+            @Override
+            public void onChanged(String key, byte[] value, io.casehub.qhorus.p2p.api.collection.ChangeOrigin origin) {}
+
+            @Override
+            public void onPushFailed(String key, Exception cause) {
+                failedKeys.add(key);
+            }
+        });
+        store.write("deploy.yaml", "content".getBytes());
+        Thread.sleep(1000);
+        assertThat(failedKeys).contains("deploy.yaml");
+    }
+
 
 }

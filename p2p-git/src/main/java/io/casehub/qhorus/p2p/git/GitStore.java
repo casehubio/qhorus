@@ -1,5 +1,6 @@
 package io.casehub.qhorus.p2p.git;
 
+import io.casehub.qhorus.p2p.api.collection.CollectionListener;
 import io.casehub.qhorus.p2p.api.collection.CollectionSemantic;
 import io.casehub.qhorus.p2p.api.collection.LocalStore;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
@@ -15,6 +16,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
@@ -32,6 +35,8 @@ public class GitStore implements LocalStore<String, byte[]> {
     private final String remoteUrl;
     private final List<BiConsumer<String, byte[]>> listeners = new CopyOnWriteArrayList<>();
     private final ReentrantLock                    gitLock   = new ReentrantLock();
+    private final List<CollectionListener<String, byte[]>> collectionListeners = new CopyOnWriteArrayList<>();
+    private final Set<String>                              pendingPushKeys     = ConcurrentHashMap.newKeySet();
 
 
     private GitStore(Path workingDir, Git git, PeerIdentity identity, CollectionSemantic semantic, String remoteUrl) {
@@ -90,7 +95,10 @@ public class GitStore implements LocalStore<String, byte[]> {
                .setMessage("put: " + key)
                .call();
             listeners.forEach(l -> l.accept(key, value));
-            if (remoteUrl != null) {asyncPush();}
+            if (remoteUrl != null) {
+                pendingPushKeys.add(key);
+                asyncPush(Set.of(key));
+            }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (GitAPIException e) {
@@ -137,14 +145,17 @@ public class GitStore implements LocalStore<String, byte[]> {
     }
 
     @Override
-    public void triggerSync() {
-        if (remoteUrl != null) asyncPush();
-    }
+    public void triggerSync() {if (remoteUrl != null) {asyncPush(Set.copyOf(pendingPushKeys));}}
 
     @Override
     public void registerChangeListener(BiConsumer<String, byte[]> listener) {
         listeners.add(listener);
     }
+
+    public void registerCollectionListener(CollectionListener<String, byte[]> listener) {
+        collectionListeners.add(listener);
+    }
+
 
     public boolean isExternalCommit(String authorEmail) {
         return !authorEmail.endsWith("@qhorus-p2p");
@@ -160,12 +171,22 @@ public class GitStore implements LocalStore<String, byte[]> {
     }
 
 
-    private void asyncPush() {
+    private void asyncPush(Set<String> keys) {
         Thread.ofVirtual().start(() -> {
             try {
                 git.push().setRemote(remoteUrl).call();
+                pendingPushKeys.removeAll(keys);
             } catch (GitAPIException e) {
                 LOG.log(Level.WARNING, "Push failed for remote " + remoteUrl, e);
+                for (String key : keys) {
+                    for (var listener : collectionListeners) {
+                        try {
+                            listener.onPushFailed(key, e);
+                        } catch (Exception ex) {
+                            LOG.log(Level.WARNING, "onPushFailed listener threw", ex);
+                        }
+                    }
+                }
             }
         });
     }
