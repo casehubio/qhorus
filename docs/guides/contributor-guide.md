@@ -72,7 +72,7 @@
 | `subscriptions-spring-jpa` | `casehub-qhorus-subscriptions-spring-jpa` | Spring Data JPA `SubscriptionStore` |
 | `delivery-tracking-spring-jpa` | `casehub-qhorus-delivery-tracking-spring-jpa` | Spring Data JPA `DeliveryAttemptStore` with `SKIP LOCKED` claims |
 | `digest-spring-jpa` | `casehub-qhorus-digest-spring-jpa` | Spring Data JPA `DigestBuffer` |
-| `*-core` / `*-spring` | (various) | Dual-framework variants for connector-backend, slack-channel, webhook-observer, notification-bridge, a2a-outbound, a2a-push, compliance-report, postgres-broadcaster, push, agent-card-signing. |
+| `*-core` / `*-spring` | (various) | Dual-framework variants for connector-backend, slack-channel, webhook-observer, a2a-outbound, a2a-push, compliance-report, postgres-broadcaster, push, agent-card-signing. |
 | `graphql-spring` | `casehub-qhorus-graphql-spring` | Spring GraphQL controllers for qhorus domain. |
 | `qhorus-rest-spring` | `casehub-qhorus-rest-spring` | Spring REST controllers for qhorus domain. |
 | `spring-integration-test` | `casehub-qhorus-spring-integration-test` | Spring Boot composition gate -- E2E `@SpringBootTest`. |
