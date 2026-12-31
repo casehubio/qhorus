@@ -56,4 +56,40 @@ abstract class LocalStoreContractTest {
         store.write("key1", "content".getBytes());
         assertThat(received.get()).isEqualTo("key1");
     }
+
+    @Test
+    void write_rejects_path_traversal() {
+        var store = createStore();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.write("../escape", "data".getBytes()))
+                                       .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void read_rejects_path_traversal() {
+        var store = createStore();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.read("../escape"))
+                                       .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void remove_rejects_path_traversal() {
+        var store = createStore();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.remove("../escape"))
+                                       .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void write_rejects_absolute_path() {
+        var store = createStore();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.write("/etc/passwd", "data".getBytes()))
+                                       .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void write_rejects_null_byte_in_key() {
+        var store = createStore();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.write("key\0evil", "data".getBytes()))
+                                       .isInstanceOf(IllegalArgumentException.class);
+    }
+
 }

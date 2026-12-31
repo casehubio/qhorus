@@ -201,16 +201,23 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
     }
 
     private void postAuditEvent(String keyStr, byte[] contentHash, ChangeType changeType, HybridLogicalClock hlc) {
-        if (!descriptor.audited() || eventLog == null) return;
-        long seq = sequence.incrementAndGet();
-        MerkleHash prevHash = lastHashForAgent();
-        String eventType = changeType == ChangeType.PUT ? "COLLECTION_WRITE" : "COLLECTION_DELETE";
-        String payloadJson = "{\"collection\":\"" + descriptor.name()
-                + "\",\"key\":\"" + keyStr
-                + "\",\"contentHash\":\"" + bytesToHex(contentHash)
-                + "\",\"changeType\":\"" + changeType.name() + "\"}";
+        if (!descriptor.audited() || eventLog == null) {return;}
+        long       seq       = sequence.incrementAndGet();
+        MerkleHash prevHash  = lastHashForAgent();
+        String     eventType = changeType == ChangeType.PUT ? "COLLECTION_WRITE" : "COLLECTION_DELETE";
+        String     payloadJson;
+        try {
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            payloadJson = mapper.writeValueAsString(java.util.Map.of(
+                    "collection", descriptor.name(),
+                    "key", keyStr,
+                    "contentHash", bytesToHex(contentHash),
+                    "changeType", changeType.name()));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new RuntimeException("Failed to serialize audit payload", e);
+        }
         var entry = EventLogEntry.create(prevHash, VectorClock.of(Map.of(identity.did(), seq)),
-                identity.did(), hlc, EventDomain.DATA, eventType, payloadJson, identity.keyPair().getPrivate());
+                                         identity.did(), hlc, EventDomain.DATA, eventType, payloadJson, identity.keyPair().getPrivate());
         eventLog.append(entry);
     }
 

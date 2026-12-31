@@ -31,9 +31,10 @@ public class FolderStore implements LocalStore<String, byte[]> {
 
     @Override
     public void write(String key, byte[] value) {
+        StoreKeyValidator.validate(key, directory);
         try {
             Path target = directory.resolve(key);
-            Path temp = Files.createTempFile(directory, key, ".tmp");
+            Path temp   = Files.createTempFile(directory, key, ".tmp");
             Files.write(temp, value);
             Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             listeners.forEach(l -> l.accept(key, value));
@@ -44,8 +45,9 @@ public class FolderStore implements LocalStore<String, byte[]> {
 
     @Override
     public byte[] read(String key) {
+        StoreKeyValidator.validate(key, directory);
         Path file = directory.resolve(key);
-        if (!Files.exists(file)) return null;
+        if (!Files.exists(file)) {return null;}
         try {
             return Files.readAllBytes(file);
         } catch (IOException e) {
@@ -55,6 +57,7 @@ public class FolderStore implements LocalStore<String, byte[]> {
 
     @Override
     public void remove(String key) {
+        StoreKeyValidator.validate(key, directory);
         try {
             Files.deleteIfExists(directory.resolve(key));
             listeners.forEach(l -> l.accept(key, null));

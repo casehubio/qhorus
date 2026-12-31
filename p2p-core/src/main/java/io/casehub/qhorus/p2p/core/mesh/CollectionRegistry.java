@@ -36,8 +36,19 @@ public class CollectionRegistry {
 
         long       seq      = sequence.incrementAndGet();
         MerkleHash prevHash = lastHashForAgent(creator.did());
-        String payload = "{\"v\":1,\"collectionId\":\"" + collectionId + "\",\"name\":\"" + name + "\",\"semantic\":\"" + semantic.name()
-                         + "\",\"serializerType\":\"" + serializerType + "\",\"audited\":" + audited + "}";
+        String     payload;
+        try {
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            payload = mapper.writeValueAsString(java.util.Map.of(
+                    "v", 1,
+                    "collectionId", collectionId.toString(),
+                    "name", name,
+                    "semantic", semantic.name(),
+                    "serializerType", serializerType,
+                    "audited", audited));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new RuntimeException("Failed to serialize collection payload", e);
+        }
         var entry = EventLogEntry.create(prevHash, VectorClock.of(Map.of(creator.did(), seq)),
                                          creator.did(), hlc, EventDomain.METADATA, "COLLECTION_CREATED", payload, creator.keyPair().getPrivate());
         controlLog.append(entry);

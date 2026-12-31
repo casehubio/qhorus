@@ -7,6 +7,7 @@ import io.casehub.qhorus.p2p.api.collection.LocalStore;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
 import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
 import io.casehub.qhorus.p2p.core.collection.CrdtSidecarSerializer;
+import io.casehub.qhorus.p2p.core.collection.StoreKeyValidator;
 import io.casehub.qhorus.p2p.core.crdt.GSet;
 import io.casehub.qhorus.p2p.core.crdt.OrSet;
 import io.casehub.qhorus.p2p.core.identity.Base58Btc;
@@ -411,6 +412,7 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
 
     @Override
     public void write(String key, byte[] value) {
+        StoreKeyValidator.validate(key, workingDir);
         gitLock.lock();
         try {
             hlc = hlc.send(System.currentTimeMillis());
@@ -446,6 +448,7 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
 
     @Override
     public byte[] read(String key) {
+        StoreKeyValidator.validate(key, workingDir);
         if (conflictedKeys.contains(key)) {
             throw new CollectionConflictException(key);
         }
@@ -459,6 +462,7 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
     }
 
     byte[] readInternal(String key) {
+        StoreKeyValidator.validate(key, workingDir);
         Path file = workingDir.resolve(key);
         if (!Files.exists(file)) {return null;}
         try {
@@ -470,6 +474,7 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
 
     @Override
     public void remove(String key) {
+        StoreKeyValidator.validate(key, workingDir);
         gitLock.lock();
         try {
             Path file = workingDir.resolve(key);

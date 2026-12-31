@@ -89,6 +89,80 @@ class GossipReplicationStrategyTest {
         assertThat(received.get()).isNull();
     }
 
+    @Test
+    void fanout_sends_to_subset_when_peers_exceed_limit() {
+        var identity       = identityProvider.generate();
+        var sentTargets    = new java.util.concurrent.CopyOnWriteArrayList<io.casehub.qhorus.p2p.api.transport.PeerInfo>();
+        var broadcastCount = new java.util.concurrent.atomic.AtomicInteger(0);
+        TransportProvider transport = new TransportProvider() {
+            public void start(io.casehub.qhorus.p2p.api.transport.PeerInfo localPeer, java.util.function.Consumer<TransportMessage> handler) {}
+
+            public void send(io.casehub.qhorus.p2p.api.transport.PeerInfo target, TransportMessage msg)                                      {sentTargets.add(target);}
+
+            public void broadcast(TransportMessage msg)                                                                                      {broadcastCount.incrementAndGet();}
+
+            public void stop()                                                                                                               {}
+        };
+
+        var peers = java.util.List.of(
+                new io.casehub.qhorus.p2p.api.transport.PeerInfo("did:key:z1", "127.0.0.1", 7001, java.util.List.of()),
+                new io.casehub.qhorus.p2p.api.transport.PeerInfo("did:key:z2", "127.0.0.1", 7002, java.util.List.of()),
+                new io.casehub.qhorus.p2p.api.transport.PeerInfo("did:key:z3", "127.0.0.1", 7003, java.util.List.of()),
+                new io.casehub.qhorus.p2p.api.transport.PeerInfo("did:key:z4", "127.0.0.1", 7004, java.util.List.of()),
+                new io.casehub.qhorus.p2p.api.transport.PeerInfo("did:key:z5", "127.0.0.1", 7005, java.util.List.of()));
+        io.casehub.qhorus.p2p.api.transport.DiscoveryProvider discovery = new io.casehub.qhorus.p2p.api.transport.DiscoveryProvider() {
+            public void start(io.casehub.qhorus.p2p.api.transport.PeerInfo localPeer,
+                              java.util.function.Consumer<io.casehub.qhorus.p2p.api.transport.PeerInfo> onJoined,
+                              java.util.function.Consumer<io.casehub.qhorus.p2p.api.transport.PeerInfo> onLeft) {}
+
+            public java.util.List<io.casehub.qhorus.p2p.api.transport.PeerInfo> activePeers() {return peers;}
+
+            public void stop()                                                                {}
+        };
+
+        var strategy = new GossipReplicationStrategy(transport, identity.did(), identityProvider, discovery);
+        var change   = signedChange("playbooks", "deploy.yaml", "content".getBytes(), identity);
+        strategy.propagate(change);
+
+        assertThat(broadcastCount.get()).isZero();
+        assertThat(sentTargets).hasSize(GossipReplicationStrategy.DEFAULT_FANOUT);
+    }
+
+    @Test
+    void fanout_broadcasts_when_peers_within_limit() {
+        var identity       = identityProvider.generate();
+        var broadcastCount = new java.util.concurrent.atomic.AtomicInteger(0);
+        TransportProvider transport = new TransportProvider() {
+            public void start(io.casehub.qhorus.p2p.api.transport.PeerInfo localPeer, java.util.function.Consumer<TransportMessage> handler) {}
+
+            public void send(io.casehub.qhorus.p2p.api.transport.PeerInfo target, TransportMessage msg)                                      {}
+
+            public void broadcast(TransportMessage msg)                                                                                      {broadcastCount.incrementAndGet();}
+
+            public void stop()                                                                                                               {}
+        };
+
+        var peers = java.util.List.of(
+                new io.casehub.qhorus.p2p.api.transport.PeerInfo("did:key:z1", "127.0.0.1", 7001, java.util.List.of()),
+                new io.casehub.qhorus.p2p.api.transport.PeerInfo("did:key:z2", "127.0.0.1", 7002, java.util.List.of()));
+        io.casehub.qhorus.p2p.api.transport.DiscoveryProvider discovery = new io.casehub.qhorus.p2p.api.transport.DiscoveryProvider() {
+            public void start(io.casehub.qhorus.p2p.api.transport.PeerInfo localPeer,
+                              java.util.function.Consumer<io.casehub.qhorus.p2p.api.transport.PeerInfo> onJoined,
+                              java.util.function.Consumer<io.casehub.qhorus.p2p.api.transport.PeerInfo> onLeft) {}
+
+            public java.util.List<io.casehub.qhorus.p2p.api.transport.PeerInfo> activePeers() {return peers;}
+
+            public void stop()                                                                {}
+        };
+
+        var strategy = new GossipReplicationStrategy(transport, identity.did(), identityProvider, discovery);
+        var change   = signedChange("playbooks", "deploy.yaml", "content".getBytes(), identity);
+        strategy.propagate(change);
+
+        assertThat(broadcastCount.get()).isEqualTo(1);
+    }
+
+
     private static CollectionEvent signedChange(String collection, String key, byte[] value,
                                                 io.casehub.qhorus.p2p.api.identity.PeerIdentity identity) {
         var hlc = HybridLogicalClock.of(System.currentTimeMillis(), 0);

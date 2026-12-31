@@ -18,24 +18,56 @@ import java.util.logging.Logger;
 
 public class GossipReplicationStrategy implements ReplicationStrategy {
 
-    private static final Logger LOG = Logger.getLogger(GossipReplicationStrategy.class.getName());
+    private static final Logger LOG            = Logger.getLogger(GossipReplicationStrategy.class.getName());
+    static final         int    DEFAULT_FANOUT = 3;
 
-    private final TransportProvider transport;
-    private final String localDid;
-    private final PeerIdentityProvider identityProvider;
-    private final List<Consumer<CollectionEvent>> handlers = new CopyOnWriteArrayList<>();
+    private final TransportProvider                                     transport;
+    private final String                                                localDid;
+    private final PeerIdentityProvider                                  identityProvider;
+    private final io.casehub.qhorus.p2p.api.transport.DiscoveryProvider discovery;
+    private final int                                                   fanout;
+    private final List<Consumer<CollectionEvent>>                       handlers = new CopyOnWriteArrayList<>();
 
     public GossipReplicationStrategy(TransportProvider transport, String localDid,
-                                      PeerIdentityProvider identityProvider) {
-        this.transport = transport;
-        this.localDid = localDid;
+                                     PeerIdentityProvider identityProvider) {
+        this(transport, localDid, identityProvider, null, DEFAULT_FANOUT);
+    }
+
+    public GossipReplicationStrategy(TransportProvider transport, String localDid,
+                                     PeerIdentityProvider identityProvider,
+                                     io.casehub.qhorus.p2p.api.transport.DiscoveryProvider discovery) {
+        this(transport, localDid, identityProvider, discovery, DEFAULT_FANOUT);
+    }
+
+    public GossipReplicationStrategy(TransportProvider transport, String localDid,
+                                     PeerIdentityProvider identityProvider,
+                                     io.casehub.qhorus.p2p.api.transport.DiscoveryProvider discovery,
+                                     int fanout) {
+        this.transport        = transport;
+        this.localDid         = localDid;
         this.identityProvider = identityProvider;
+        this.discovery        = discovery;
+        this.fanout           = fanout;
     }
 
     @Override
     public void propagate(CollectionEvent event) {
         var envelope = new CollectionEnvelope((CollectionChange) event);
-        transport.broadcast(new TransportMessage("COLLECTION_CHANGE", envelope.serialize(), localDid));
+        var message  = new TransportMessage("COLLECTION_CHANGE", envelope.serialize(), localDid);
+        if (discovery == null) {
+            transport.broadcast(message);
+            return;
+        }
+        List<PeerInfo> peers = discovery.activePeers();
+        if (peers.size() <= fanout) {
+            transport.broadcast(message);
+        } else {
+            var shuffled = new java.util.ArrayList<>(peers);
+            java.util.Collections.shuffle(shuffled);
+            for (int i = 0; i < fanout; i++) {
+                transport.send(shuffled.get(i), message);
+            }
+        }
     }
 
     @Override
@@ -49,10 +81,10 @@ public class GossipReplicationStrategy implements ReplicationStrategy {
     }
 
     public void handleIncoming(TransportMessage message) {
-        if (!"COLLECTION_CHANGE".equals(message.type())) return;
+        if (!"COLLECTION_CHANGE".equals(message.type())) {return;}
         try {
             var envelope = CollectionEnvelope.deserialize(message.payload());
-            var change = envelope.change();
+            var change   = envelope.change();
             if (!verifyContentHash(change)) {
                 LOG.warning("Content hash mismatch — dropping change for " + change.key());
                 return;
