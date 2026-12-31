@@ -1,8 +1,8 @@
 package io.casehub.qhorus.notification.settings.jpa;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import io.casehub.qhorus.api.notification.settings.ChannelPreference;
 import io.casehub.qhorus.api.notification.settings.NotificationPreferenceUpdate;
 import io.casehub.qhorus.api.notification.settings.NotificationPreferences;
@@ -25,7 +25,7 @@ import java.util.Objects;
 @IdClass(NotificationPreferencesEntity.PreferencesPK.class)
 public class NotificationPreferencesEntity {
 
-    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<Map<String, ChannelPreference>> CHANNEL_MAP_TYPE =
             new TypeReference<>() {};
     private static final TypeReference<QuietHours> QUIET_HOURS_TYPE = new TypeReference<>() {};
@@ -107,7 +107,7 @@ public class NotificationPreferencesEntity {
         }
         try {
             return JSON.readValue(channelDefaultsJson, CHANNEL_MAP_TYPE);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to deserialize channelDefaults JSON", e);
         }
     }
@@ -118,7 +118,7 @@ public class NotificationPreferencesEntity {
         }
         try {
             return JSON.readValue(quietHoursJson, QUIET_HOURS_TYPE);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to deserialize quietHours JSON", e);
         }
     }
@@ -129,7 +129,7 @@ public class NotificationPreferencesEntity {
         }
         try {
             return JSON.writeValueAsString(channelDefaults);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize channelDefaults to JSON", e);
         }
     }
@@ -140,7 +140,7 @@ public class NotificationPreferencesEntity {
         }
         try {
             return JSON.writeValueAsString(quietHours);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize quietHours to JSON", e);
         }
     }

@@ -1,7 +1,7 @@
 package io.casehub.qhorus.delivery.digest.jpa;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import io.casehub.qhorus.api.notification.NotificationInput;
 import io.casehub.platform.api.util.UUIDv7;
 
@@ -17,7 +17,7 @@ import java.util.UUID;
 @Table(name = "digest_buffer")
 public class DigestBufferEntity {
 
-    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     @Id
     @Column(name = "id", nullable = false)
@@ -54,7 +54,7 @@ public class DigestBufferEntity {
     public NotificationInput toNotificationInput() {
         try {
             return JSON.readValue(notificationJson, NotificationInput.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to deserialize notification JSON", e);
         }
     }
@@ -62,7 +62,7 @@ public class DigestBufferEntity {
     private static String serialize(NotificationInput input) {
         try {
             return JSON.writeValueAsString(input);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize NotificationInput to JSON", e);
         }
     }

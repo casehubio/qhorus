@@ -109,8 +109,8 @@ public class NotificationEntity {
                 replyHintJson != null ? deserializeReplyHint(replyHintJson) : null);
     }
 
-    private static final com.fasterxml.jackson.databind.ObjectMapper REPLY_HINT_JSON =
-            new com.fasterxml.jackson.databind.ObjectMapper();
+    private static final tools.jackson.databind.ObjectMapper REPLY_HINT_JSON =
+            new tools.jackson.databind.ObjectMapper();
 
     private static String serializeReplyHint(io.casehub.qhorus.api.notification.ReplyHint hint) {
         try {return REPLY_HINT_JSON.writeValueAsString(hint);} catch (Exception e) {
