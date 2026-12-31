@@ -65,6 +65,9 @@ public class TrustProjection implements EventLogProjection<TrustState> {
         switch (entry.eventType()) {
             case "ATTEST" -> applyAttest(state, entry);
             case "VOUCH" -> applyVouch(state, entry);
+            case "CAPABILITY_PROOF" -> applyCapabilityProof(state, entry);
+            case "CAPABILITY_CHALLENGE" -> { }
+            case "ATTEST_CHALLENGE" -> applyAttestChallenge(state, entry);
         }
     }
 
@@ -80,6 +83,26 @@ public class TrustProjection implements EventLogProjection<TrustState> {
             record.reputation(TrustDimension.COMPETENCE).recordNegative(0.5);
         }
     }
+
+    private void applyCapabilityProof(TrustState state, EventLogEntry entry) {
+        String[] parts = entry.payload().split("\\|");
+        if (parts.length < 2) {return;}
+        String capability = parts[1];
+        var    record     = state.forDid(entry.agentDid());
+        record.reputation(TrustDimension.COMPETENCE).recordPositive(0.5);
+        record.forCapability(capability).recordPositive(1.0);
+    }
+
+    private void applyAttestChallenge(TrustState state, EventLogEntry entry) {
+        String[] parts = entry.payload().split("\\|");
+        if (parts.length < 2) {return;}
+        String targetDid  = parts[0];
+        String capability = parts[1];
+        var    record     = state.forDid(targetDid);
+        record.reputation(TrustDimension.COMPETENCE).recordNegative(0.25);
+        record.forCapability(capability).recordNegative(0.25);
+    }
+
 
     private void applyVouch(TrustState state, EventLogEntry entry) {
         String[] parts = entry.payload().split("\\|");

@@ -179,6 +179,58 @@ class TrustProjectionTest {
         assertThat(state.forDid("did:key:zV2").trustVector().integrity()).isLessThan(0.5);
     }
 
+    @Test
+    void capabilityProofSeedsCompetence() {
+        var state = projection.identity();
+        var entry = makeEntry("did:key:zProver", EventDomain.METADATA, "CAPABILITY_PROOF",
+                              "did:key:zChallenger|code-review");
+        state = projection.apply(state, entry);
+        var record = state.forDid("did:key:zProver");
+        assertThat(record.trustVector().competence()).isGreaterThan(0.5);
+        assertThat(record.forCapability("code-review").score()).isGreaterThan(0.5);
+    }
+
+    @Test
+    void capabilityProofDoesNotAffectOtherDimensions() {
+        var state = projection.identity();
+        state = projection.apply(state, makeEntry("did:key:zProver", EventDomain.METADATA,
+                                                  "CAPABILITY_PROOF", "did:key:zChallenger|code-review"));
+        var tv = state.forDid("did:key:zProver").trustVector();
+        assertThat(tv.reliability()).isEqualTo(0.5);
+        assertThat(tv.integrity()).isEqualTo(0.5);
+        assertThat(tv.availability()).isEqualTo(0.5);
+    }
+
+    @Test
+    void capabilityChallengeDoesNotChangeTrust() {
+        var state = projection.identity();
+        state = projection.apply(state, makeEntry("did:key:zChallenger", EventDomain.METADATA,
+                                                  "CAPABILITY_CHALLENGE", "did:key:zTarget|code-review"));
+        assertThat(state.forDid("did:key:zChallenger").interactionCount()).isZero();
+        assertThat(state.forDid("did:key:zTarget").interactionCount()).isZero();
+    }
+
+    @Test
+    void attestChallengeReducesCompetence() {
+        var state = projection.identity();
+        state = projection.apply(state, makeEntry("did:key:zAttester", EventDomain.METADATA, "ATTEST",
+                                                  "did:key:zTarget|code-review|positive"));
+        double afterAttest = state.forDid("did:key:zTarget").trustVector().competence();
+
+        state = projection.apply(state, makeEntry("did:key:zDisputer", EventDomain.METADATA,
+                                                  "ATTEST_CHALLENGE", "did:key:zTarget|code-review"));
+        double afterChallenge = state.forDid("did:key:zTarget").trustVector().competence();
+        assertThat(afterChallenge).isLessThan(afterAttest);
+    }
+
+    @Test
+    void attestChallengeReducesCapabilityCompetence() {
+        var state = projection.identity();
+        state = projection.apply(state, makeEntry("did:key:zDisputer", EventDomain.METADATA,
+                                                  "ATTEST_CHALLENGE", "did:key:zTarget|gpu-inference"));
+        assertThat(state.forDid("did:key:zTarget").forCapability("gpu-inference").score()).isLessThan(0.5);
+    }
+
 
     private TrustState applyCommitment(String did, String eventType, String payload) {
         var state = projection.identity();
