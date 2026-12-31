@@ -111,4 +111,43 @@ class Libp2pTransportTest {
         assertThat(new String(deserialized.payload())).isEqualTo("hello");
         assertThat(deserialized.senderDid()).isEqualTo("did:key:test-a");
     }
+
+    private Libp2pTransport transportB;
+
+    @Test
+    void send_delivers_via_direct_stream() throws Exception {
+        transport  = Libp2pTransport.builder()
+                                    .listenAddress("/ip4/127.0.0.1/tcp/0")
+                                    .build();
+        transportB = Libp2pTransport.builder()
+                                    .listenAddress("/ip4/127.0.0.1/tcp/0")
+                                    .build();
+
+        var receivedByB = new CopyOnWriteArrayList<TransportMessage>();
+        var peerA       = new PeerInfo("did:key:test-a", "127.0.0.1", 0, List.of());
+        var peerB       = new PeerInfo("did:key:test-b", "127.0.0.1", 0, List.of());
+
+        transport.start(peerA, msg -> {});
+        transportB.start(peerB, receivedByB::add);
+
+        String bAddr = transportB.host().listenAddresses().get(0).toString()
+                       + "/p2p/" + transportB.host().getPeerId();
+        transport.connectBootstrap(bAddr);
+
+        transport.didToPeerIdMap().put("did:key:test-b", transportB.host().getPeerId());
+
+        Thread.sleep(500);
+
+        var msg = new TransportMessage("TEST_DIRECT", "hello-direct".getBytes(), "did:key:test-a");
+        transport.send(peerB, msg);
+
+        Thread.sleep(2000);
+
+        assertThat(receivedByB).isNotEmpty();
+        assertThat(receivedByB.get(0).type()).isEqualTo("TEST_DIRECT");
+        assertThat(new String(receivedByB.get(0).payload())).isEqualTo("hello-direct");
+
+        transportB.stop();
+    }
+
 }

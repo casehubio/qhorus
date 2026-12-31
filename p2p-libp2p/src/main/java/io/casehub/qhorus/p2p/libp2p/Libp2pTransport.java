@@ -47,6 +47,7 @@ public class Libp2pTransport implements TransportProvider {
     private final ConcurrentMap<PeerId, String> peerIdToDid = new ConcurrentHashMap<>();
     private final Set<String> subscribedTopics = new CopyOnWriteArraySet<>();
     private final ConcurrentMap<String, PubsubSubscription> subscriptions = new ConcurrentHashMap<>();
+    private DirectMessageProtocol.DirectMessageBinding directProtocolBinding;
     private volatile boolean started = false;
 
     Libp2pTransport(String listenAddress, List<String> bootstrapPeers, boolean enableRelay) {
@@ -64,9 +65,13 @@ public class Libp2pTransport implements TransportProvider {
         Gossip gossip = new Gossip();
         this.pubsub = gossip;
 
+        var directProtocol = new DirectMessageProtocol(messageHandler);
+        directProtocolBinding = directProtocol.toBinding();
+
         host = new io.libp2p.core.dsl.HostBuilder(io.libp2p.core.dsl.HostBuilder.DefaultMode.Standard)
                        .listen(listenAddress)
                        .protocol(gossip)
+                       .protocol(directProtocolBinding)
                        .build();
 
         host.start().join();
@@ -80,14 +85,21 @@ public class Libp2pTransport implements TransportProvider {
 
     @Override
     public void send(PeerInfo target, TransportMessage message) {
-        if (!started) return;
+        if (!started) {return;}
         PeerId peerId = didToPeerId.get(target.did());
-        if (peerId == null) return;
+        if (peerId == null) {return;}
         try {
-            byte[] data = serialize(message);
-            publisher.publish(Unpooled.wrappedBuffer(data), new Topic(TOPIC_PREFIX + "direct/" + target.did()));
+            byte[] data    = serialize(message);
+            var    promise = directProtocolBinding.dial(host, peerId);
+            promise.getController().thenAccept(controller -> {
+                controller.sendMessage(data);
+                controller.close();
+            }).exceptionally(e -> {
+                LOG.log(Level.WARNING, "Failed to send direct message to " + target.did(), e);
+                return null;
+            });
         } catch (IOException e) {
-            LOG.log(Level.WARNING, "Failed to send message to " + target.did(), e);
+            LOG.log(Level.WARNING, "Failed to serialize message for " + target.did(), e);
         }
     }
 
