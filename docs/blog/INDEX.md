@@ -24,3 +24,4 @@
 | [2026-12-30-mdp05-two-formats-walk-into-a-merge.md](2026-12-30-mdp05-two-formats-walk-into-a-merge.md) | 2026-12-30 | The serialization layer problem when wiring CRDT merge into replicated collections |
 | [2026-12-30-mdp06-three-bugs-one-root-cause.md](2026-12-30-mdp06-three-bugs-one-root-cause.md) | 2026-12-30 | CollectionRegistry TOCTOU, UUID stability, and HLC ordering — three correctness bugs that all trace to putIfAbsent assumptions |
 | [2026-12-31-mdp07-teaching-git-to-share.md](2026-12-31-mdp07-teaching-git-to-share.md) | 2026-12-31 | GitStore gets branch-per-peer naming, two-phase fetch locking, and push failure notifications |
+| [2026-12-31-mdp04-closing-the-governance-learning-loop.md](2026-12-31-mdp04-closing-the-governance-learning-loop.md) | 2026-12-31 | Wiring IntentNormaliser into governance detection — enabledLayers guard, cross-layer mismatch detection, feedback loop, and multi-act session reporting |
