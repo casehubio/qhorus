@@ -85,6 +85,27 @@ class GovernanceActDetectorTest {
                                          intentLayer, feedbackAdapter);
     }
 
+    private GovernanceActDetector detectorWithCorpusIntentFeedbackAndSession(
+            IntentNormaliser intentNormaliser,
+            GovernanceFeedbackAdapter feedbackAdapter,
+            GovernanceSessionReporter sessionReporter) {
+        var registry = new InMemoryTemplateRegistry();
+        for (String ns : List.of("task", "review", "escalation", "negotiation", "implicit")) {
+            InputStream is = getClass().getClassLoader()
+                                       .getResourceAsStream("corpus/governance/" + ns + ".corpus.yaml");
+            registry.register(CorpusLoader.loadNamespace(is));
+        }
+        var catalogue        = new DefaultGovernanceActCatalogue(BuiltInGovernanceActs.ALL);
+        var matchingService  = new GovernanceActMatchingService(registry, catalogue);
+        var commitmentReader = mock(io.casehub.qhorus.api.store.CommitmentReader.class);
+        when(commitmentReader.findOpenByObligor(anyString(), any(UUID.class)))
+                .thenReturn(List.of());
+        var intentLayer = intentNormaliser != null
+                          ? new IntentNormaliserExtractionLayer(intentNormaliser, catalogue) : null;
+        return new GovernanceActDetector(matchingService, commitmentReader, objectMapper,
+                                         intentLayer, feedbackAdapter, sessionReporter);
+    }
+
 
     @Test
     void matched_producesAdvisoryWithTemplateEvidence() {
@@ -644,6 +665,51 @@ class GovernanceActDetectorTest {
         assertThat(confirmed.get()).isNotNull();
         assertThat(confirmed.get().intent().name()).isEqualTo("assignment");
         assertThat(confirmedText.get()).isEqualTo("handle the bug-123 thing");
+    }
+
+    @Test
+    void multiActDetection_reportsSession() {
+        IntentNormaliser normaliser = (text, ns) ->
+                                              new IntentResolution.Resolved(
+                                                      new AtomicIntent("review_request", ns, java.util.Set.of()),
+                                                      ConfidenceScore.of(0.92), Map.of());
+
+        var reportedSteps = new java.util.concurrent.atomic.AtomicReference<java.util.List<io.casehub.platform.api.nlp.ResolvedStep>>();
+        io.casehub.platform.api.nlp.IntentSessionReporter sessionReporter =
+                (namespace, steps, mode) -> reportedSteps.set(steps);
+        var governanceSessionReporter = new GovernanceSessionReporter(sessionReporter);
+
+        var detector = detectorWithCorpusIntentFeedbackAndSession(normaliser, null, governanceSessionReporter);
+        var structured = new io.casehub.qhorus.api.governance.StructuredDeclaration(
+                "governance:review", "approval", Map.of("approver", "alice"));
+        var enabledLayers = java.util.Set.of(
+                GovernanceExtractionLayer.CORPUS_MATCH,
+                GovernanceExtractionLayer.MCP_STRUCTURED,
+                GovernanceExtractionLayer.NLP_AUDIT);
+
+        detector.detect("assigning bug-fix-123 to agent-alpha",
+                        MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                        structured, enabledLayers);
+
+        assertThat(reportedSteps.get()).isNotNull();
+        assertThat(reportedSteps.get().size()).isGreaterThanOrEqualTo(2);
+    }
+
+    @Test
+    void singleActDetection_noSessionReport() {
+        var reportedSteps = new java.util.concurrent.atomic.AtomicReference<java.util.List<io.casehub.platform.api.nlp.ResolvedStep>>();
+        io.casehub.platform.api.nlp.IntentSessionReporter sessionReporter =
+                (namespace, steps, mode) -> reportedSteps.set(steps);
+        var governanceSessionReporter = new GovernanceSessionReporter(sessionReporter);
+
+        var detector      = detectorWithCorpusIntentFeedbackAndSession(null, null, governanceSessionReporter);
+        var enabledLayers = java.util.Set.of(GovernanceExtractionLayer.CORPUS_MATCH);
+
+        detector.detect("assigning bug-fix-123 to agent-alpha",
+                        MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                        null, enabledLayers);
+
+        assertThat(reportedSteps.get()).isNull();
     }
 
 

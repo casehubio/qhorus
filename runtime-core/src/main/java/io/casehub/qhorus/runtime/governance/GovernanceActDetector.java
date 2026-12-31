@@ -10,6 +10,8 @@ import io.casehub.qhorus.api.spi.Severity;
 import io.casehub.qhorus.api.spi.SuggestedAction;
 import io.casehub.qhorus.api.store.CommitmentReader;
 
+import io.casehub.platform.api.nlp.ResolvedStep;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,6 +36,7 @@ public class GovernanceActDetector {
     private final ObjectMapper objectMapper;
     private final IntentNormaliserExtractionLayer intentLayer;
     private final GovernanceFeedbackAdapter       feedbackAdapter;
+    private final GovernanceSessionReporter       sessionReporter;
 
 
     public GovernanceActDetector(GovernanceActMatchingService matchingService,
@@ -54,11 +57,21 @@ public class GovernanceActDetector {
                                  ObjectMapper objectMapper,
                                  IntentNormaliserExtractionLayer intentLayer,
                                  GovernanceFeedbackAdapter feedbackAdapter) {
+        this(matchingService, commitmentReader, objectMapper, intentLayer, feedbackAdapter, null);
+    }
+
+    public GovernanceActDetector(GovernanceActMatchingService matchingService,
+                                 CommitmentReader commitmentReader,
+                                 ObjectMapper objectMapper,
+                                 IntentNormaliserExtractionLayer intentLayer,
+                                 GovernanceFeedbackAdapter feedbackAdapter,
+                                 GovernanceSessionReporter sessionReporter) {
         this.matchingService  = matchingService;
         this.commitmentReader = commitmentReader;
         this.objectMapper     = objectMapper;
         this.intentLayer      = intentLayer;
         this.feedbackAdapter  = feedbackAdapter;
+        this.sessionReporter  = sessionReporter;
     }
 
 
@@ -123,7 +136,31 @@ public class GovernanceActDetector {
             }
         }
 
+        reportMultiActSession(advisories, content);
+
         return advisories;
+    }
+
+    private void reportMultiActSession(List<DispatchAdvisory> advisories, String content) {
+        if (sessionReporter == null || !sessionReporter.isAvailable() || content == null) {
+            return;
+        }
+        List<ResolvedStep> steps = new ArrayList<>();
+        for (DispatchAdvisory a : advisories) {
+            Object name = a.evidence().get("template_name");
+            Object ns = a.evidence().get("template_namespace");
+            if (name == null || ns == null || "unmatched".equals(name)) {
+                continue;
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, String> fields = Map.of();
+            var intent = new io.casehub.platform.api.nlp.AtomicIntent(
+                    name.toString(), ns.toString(), java.util.Set.of());
+            steps.add(new ResolvedStep(intent, content, fields));
+        }
+        if (steps.size() >= 2) {
+            sessionReporter.reportIfMultiAct("governance", content, steps);
+        }
     }
 
 

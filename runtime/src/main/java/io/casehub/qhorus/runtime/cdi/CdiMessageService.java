@@ -98,7 +98,8 @@ public class CdiMessageService extends MessageService {
                         : null;
         setGovernanceActDetector(new io.casehub.qhorus.runtime.governance.GovernanceActDetector(
                 governanceActMatchingService, commitmentStore, objectMapper, intentLayer,
-                governanceFeedbackAdapter.isAvailable() ? governanceFeedbackAdapter : null));
+                governanceFeedbackAdapter.isAvailable() ? governanceFeedbackAdapter : null,
+                governanceSessionReporter.isAvailable() ? governanceSessionReporter : null));
         if (structuredDeclarationHolderInstance.isResolvable()) {
             setStructuredDeclarationSupplier(() -> {
                 try {

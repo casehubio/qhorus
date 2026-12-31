@@ -35,4 +35,13 @@ public class GovernanceSessionReporter {
 
         sessionReporter.reportSession(namespace, steps, CompositionMode.UNORDERED);
     }
+
+    public void reportIfMultiAct(String namespace, String originalText,
+                                 List<ResolvedStep> steps) {
+        if (!isAvailable() || steps == null || steps.size() < 2) {
+            return;
+        }
+        sessionReporter.reportSession(namespace, steps, CompositionMode.UNORDERED);
+    }
+
 }
