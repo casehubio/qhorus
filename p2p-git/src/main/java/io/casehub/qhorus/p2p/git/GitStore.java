@@ -3,16 +3,20 @@ package io.casehub.qhorus.p2p.git;
 import io.casehub.qhorus.p2p.api.collection.CollectionSemantic;
 import io.casehub.qhorus.p2p.api.collection.LocalStore;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
+import io.casehub.qhorus.p2p.core.identity.Base58Btc;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.lib.Ref;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -27,6 +31,8 @@ public class GitStore implements LocalStore<String, byte[]> {
     private final CollectionSemantic semantic;
     private final String remoteUrl;
     private final List<BiConsumer<String, byte[]>> listeners = new CopyOnWriteArrayList<>();
+    private final ReentrantLock                    gitLock   = new ReentrantLock();
+
 
     private GitStore(Path workingDir, Git git, PeerIdentity identity, CollectionSemantic semantic, String remoteUrl) {
         this.workingDir = workingDir;
@@ -44,8 +50,21 @@ public class GitStore implements LocalStore<String, byte[]> {
             } else {
                 Files.createDirectories(directory);
                 git = Git.init().setDirectory(directory.toFile()).call();
+                git.commit()
+                   .setAllowEmpty(true)
+                   .setAuthor(identity.did(), identity.did() + "@qhorus-p2p")
+                   .setMessage("init")
+                   .call();
             }
-            return new GitStore(directory, git, identity, semantic, remoteUrl);
+            var    store      = new GitStore(directory, git, identity, semantic, remoteUrl);
+            String peerBranch = store.peerBranchName();
+            var    repo       = git.getRepository();
+            Ref    existing   = repo.findRef(peerBranch);
+            if (existing == null) {
+                git.branchCreate().setName(peerBranch).call();
+            }
+            git.checkout().setName(peerBranch).call();
+            return store;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (GitAPIException e) {
@@ -59,22 +78,25 @@ public class GitStore implements LocalStore<String, byte[]> {
 
     @Override
     public void write(String key, byte[] value) {
+        gitLock.lock();
         try {
             Path target = workingDir.resolve(key);
-            Path temp = Files.createTempFile(workingDir, key, ".tmp");
+            Path temp   = Files.createTempFile(workingDir, key, ".tmp");
             Files.write(temp, value);
             Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             git.add().addFilepattern(key).call();
             git.commit()
-                    .setAuthor(identity.did(), identity.did() + "@qhorus-p2p")
-                    .setMessage("put: " + key)
-                    .call();
+               .setAuthor(identity.did(), identity.did() + "@qhorus-p2p")
+               .setMessage("put: " + key)
+               .call();
             listeners.forEach(l -> l.accept(key, value));
-            if (remoteUrl != null) asyncPush();
+            if (remoteUrl != null) {asyncPush();}
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (GitAPIException e) {
             throw new RuntimeException(e);
+        } finally {
+            gitLock.unlock();
         }
     }
 
@@ -91,18 +113,21 @@ public class GitStore implements LocalStore<String, byte[]> {
 
     @Override
     public void remove(String key) {
+        gitLock.lock();
         try {
             Path file = workingDir.resolve(key);
             if (Files.exists(file)) {
                 git.rm().addFilepattern(key).call();
                 git.commit()
-                        .setAuthor(identity.did(), identity.did() + "@qhorus-p2p")
-                        .setMessage("delete: " + key)
-                        .call();
+                   .setAuthor(identity.did(), identity.did() + "@qhorus-p2p")
+                   .setMessage("delete: " + key)
+                   .call();
                 listeners.forEach(l -> l.accept(key, null));
             }
         } catch (GitAPIException e) {
             throw new RuntimeException(e);
+        } finally {
+            gitLock.unlock();
         }
     }
 
@@ -128,6 +153,12 @@ public class GitStore implements LocalStore<String, byte[]> {
     public String extractDid(String authorEmail) {
         return authorEmail.replace("@qhorus-p2p", "");
     }
+
+    String peerBranchName() {
+        byte[] didBytes = identity.did().getBytes(StandardCharsets.UTF_8);
+        return "peers/" + Base58Btc.encode(didBytes) + "/main";
+    }
+
 
     private void asyncPush() {
         Thread.ofVirtual().start(() -> {

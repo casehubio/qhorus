@@ -11,6 +11,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -99,4 +102,65 @@ class GitStoreTest {
         store.write("key1", "content".getBytes());
         assertThat(received.get()).isEqualTo("key1");
     }
+
+    @Test
+    void write_commits_to_peer_branch() throws Exception {
+        var store = GitStore.localOnly(tempDir, identity, CollectionSemantic.LAST_WRITE);
+        store.write("key1", "content".getBytes());
+        try (Git git = Git.open(tempDir.toFile())) {
+            String branch = git.getRepository().getBranch();
+            assertThat(branch).startsWith("peers/");
+            assertThat(branch).endsWith("/main");
+        }
+    }
+
+    @Test
+    void two_identities_write_to_different_branches() throws Exception {
+        var  identity2 = new Ed25519Identity().generate();
+        Path dir1      = tempDir.resolve("repo1");
+        Path dir2      = tempDir.resolve("repo2");
+
+        var store1 = GitStore.localOnly(dir1, identity, CollectionSemantic.LAST_WRITE);
+        var store2 = GitStore.localOnly(dir2, identity2, CollectionSemantic.LAST_WRITE);
+
+        store1.write("key1", "from-peer1".getBytes());
+        store2.write("key1", "from-peer2".getBytes());
+
+        try (Git git1 = Git.open(dir1.toFile());
+             Git git2 = Git.open(dir2.toFile())) {
+            String branch1 = git1.getRepository().getBranch();
+            String branch2 = git2.getRepository().getBranch();
+            assertThat(branch1).isNotEqualTo(branch2);
+            assertThat(branch1).startsWith("peers/");
+            assertThat(branch2).startsWith("peers/");
+        }
+    }
+
+    @Test
+    void concurrent_writes_do_not_corrupt() throws Exception {
+        var store       = GitStore.localOnly(tempDir, identity, CollectionSemantic.LAST_WRITE);
+        int threadCount = 5;
+        var latch       = new CountDownLatch(threadCount);
+        var errors      = new CopyOnWriteArrayList<Throwable>();
+
+        for (int i = 0; i < threadCount; i++) {
+            int idx = i;
+            Thread.ofVirtual().start(() -> {
+                try {
+                    store.write("key-" + idx, ("value-" + idx).getBytes());
+                } catch (Throwable t) {
+                    errors.add(t);
+                } finally {
+                    latch.countDown();
+                }
+            });
+        }
+        assertThat(latch.await(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(errors).isEmpty();
+        for (int i = 0; i < threadCount; i++) {
+            assertThat(store.read("key-" + i)).isEqualTo(("value-" + i).getBytes());
+        }
+    }
+
+
 }
