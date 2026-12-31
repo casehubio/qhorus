@@ -389,5 +389,47 @@ class GitStoreTest {
         assertThat(store.read("entries.dat")).isNull();
     }
 
+    @Test
+    void convergence_fires_after_quiescence_window() throws Exception {
+        var store         = GitStore.localOnly(tempDir, identity, CollectionSemantic.LAST_WRITE, 1);
+        var convergedKeys = new CopyOnWriteArrayList<String>();
+        store.registerCollectionListener(new CollectionListener<String, byte[]>() {
+            @Override
+            public void onChanged(String key, byte[] value, ChangeOrigin origin) {}
+
+            @Override
+            public void onConverged(String key, byte[] lastKnownValue) {
+                convergedKeys.add(key);
+            }
+        });
+        store.write("key1", "content".getBytes());
+        store.startFetching(1);
+        Thread.sleep(3000);
+        assertThat(convergedKeys).contains("key1");
+        store.close();
+    }
+
+    @Test
+    void convergence_does_not_fire_during_active_writes() throws Exception {
+        var store         = GitStore.localOnly(tempDir, identity, CollectionSemantic.LAST_WRITE, 2);
+        var convergedKeys = new CopyOnWriteArrayList<String>();
+        store.registerCollectionListener(new CollectionListener<String, byte[]>() {
+            @Override
+            public void onChanged(String key, byte[] value, ChangeOrigin origin) {}
+
+            @Override
+            public void onConverged(String key, byte[] lastKnownValue) {
+                convergedKeys.add(key);
+            }
+        });
+        store.write("key1", "v1".getBytes());
+        store.startFetching(1);
+        Thread.sleep(500);
+        store.write("key1", "v2".getBytes());
+        Thread.sleep(500);
+        assertThat(convergedKeys).doesNotContain("key1");
+        store.close();
+    }
+
 
 }

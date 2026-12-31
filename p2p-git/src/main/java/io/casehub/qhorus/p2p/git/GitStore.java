@@ -47,6 +47,8 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
     private final    Set<String>                              pendingPushKeys     = ConcurrentHashMap.newKeySet();
     private final    Map<String, HybridLogicalClock>          localHlcMap         = new ConcurrentHashMap<>();
     private final    Set<String>                              conflictedKeys      = ConcurrentHashMap.newKeySet();
+    private final    Map<String, java.time.Instant>           lastChangeTime      = new ConcurrentHashMap<>();
+    private final    Set<String>                              convergedKeys       = ConcurrentHashMap.newKeySet();
     private volatile ScheduledExecutorService                 executor;
     private volatile boolean                                  closed              = false;
     private          HybridLogicalClock                       hlc                 = HybridLogicalClock.of(0, 0);
@@ -112,7 +114,7 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
     }
 
     public void startFetching(long intervalSeconds) {
-        if (executor != null || remoteUrl == null) {return;}
+        if (executor != null) {return;}
         executor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory());
         executor.scheduleAtFixedRate(this::fetchAndMerge, intervalSeconds, intervalSeconds,
                                      java.util.concurrent.TimeUnit.SECONDS);
@@ -129,39 +131,41 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
     }
 
     void fetchAndMerge() {
-        if (remoteUrl == null || closed) {return;}
-        try {
-            git.fetch().setRemote("origin").call();
-        } catch (GitAPIException e) {
-            LOG.log(Level.WARNING, "Fetch failed for remote " + remoteUrl, e);
-            return;
-        }
-
-        gitLock.lock();
-        try {
-            var    repo         = git.getRepository();
-            var    refs         = repo.getRefDatabase().getRefsByPrefix("refs/remotes/origin/");
-            String myPeerBranch = peerBranchName();
-
-            for (Ref ref : refs) {
-                String refName = ref.getName();
-                if (refName.endsWith(myPeerBranch)) {continue;}
-
-                if (semantic == CollectionSemantic.LAST_WRITE) {
-                    mergeLastWrite(repo, ref);
-                } else if (semantic == CollectionSemantic.APPEND) {
-                    mergeAppend(repo, ref);
-                } else if (semantic == CollectionSemantic.COLLECT) {
-                    mergeCollect(repo, ref);
-                } else {
-                    mergeDefault(repo, ref);
-                }
+        if (closed) {return;}
+        if (remoteUrl != null) {
+            try {
+                git.fetch().setRemote("origin").call();
+            } catch (GitAPIException e) {
+                LOG.log(Level.WARNING, "Fetch failed for remote " + remoteUrl, e);
             }
-        } catch (IOException e) {
-            LOG.log(Level.WARNING, "Merge failed", e);
-        } finally {
-            gitLock.unlock();
+
+            gitLock.lock();
+            try {
+                var    repo         = git.getRepository();
+                var    refs         = repo.getRefDatabase().getRefsByPrefix("refs/remotes/origin/");
+                String myPeerBranch = peerBranchName();
+
+                for (Ref ref : refs) {
+                    String refName = ref.getName();
+                    if (refName.endsWith(myPeerBranch)) {continue;}
+
+                    if (semantic == CollectionSemantic.LAST_WRITE) {
+                        mergeLastWrite(repo, ref);
+                    } else if (semantic == CollectionSemantic.APPEND) {
+                        mergeAppend(repo, ref);
+                    } else if (semantic == CollectionSemantic.COLLECT) {
+                        mergeCollect(repo, ref);
+                    } else {
+                        mergeDefault(repo, ref);
+                    }
+                }
+            } catch (IOException e) {
+                LOG.log(Level.WARNING, "Merge failed", e);
+            } finally {
+                gitLock.unlock();
+            }
         }
+        checkConvergence();
     }
 
     private void mergeLastWrite(org.eclipse.jgit.lib.Repository repo, Ref remotePeerRef) throws IOException {
@@ -324,6 +328,27 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
         }
     }
 
+    private void checkConvergence() {
+        var now = java.time.Instant.now();
+        var newlyConverged = new java.util.ArrayList<String>();
+        lastChangeTime.forEach((key, lastChange) -> {
+            if (!convergedKeys.contains(key)
+                && java.time.Duration.between(lastChange, now).getSeconds() >= convergenceWindowSeconds) {
+                newlyConverged.add(key);
+            }
+        });
+        for (String key : newlyConverged) {
+            convergedKeys.add(key);
+            byte[] value = readInternal(key);
+            for (var listener : collectionListeners) {
+                try {listener.onConverged(key, value);} catch (Exception e) {
+                    LOG.log(Level.WARNING, "onConverged threw", e);
+                }
+            }
+        }
+    }
+
+
     private void quarantine(String key) {
         conflictedKeys.add(key);
         for (var listener : collectionListeners) {
@@ -391,6 +416,8 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
             hlc = hlc.send(System.currentTimeMillis());
             localHlcMap.put(key, hlc);
             conflictedKeys.remove(key);
+            lastChangeTime.put(key, java.time.Instant.now());
+            convergedKeys.remove(key);
 
             byte[] dataToWrite = wrapForSemantic(key, value);
 
