@@ -34,6 +34,8 @@ import java.util.logging.Logger;
 public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V> {
 
     private static final Logger LOG = Logger.getLogger(ReplicatedCollectionImpl.class.getName());
+    private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
+
 
     private final CollectionDescriptor descriptor;
     private final LocalStore<K, V> store;
@@ -207,8 +209,7 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
         String     eventType = changeType == ChangeType.PUT ? "COLLECTION_WRITE" : "COLLECTION_DELETE";
         String     payloadJson;
         try {
-            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-            payloadJson = mapper.writeValueAsString(java.util.Map.of(
+            payloadJson = MAPPER.writeValueAsString(java.util.Map.of(
                     "collection", descriptor.name(),
                     "key", keyStr,
                     "contentHash", bytesToHex(contentHash),

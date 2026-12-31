@@ -114,7 +114,7 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
         return repo(directory, null, identity, semantic, convergenceWindowSeconds);
     }
 
-    public void startFetching(long intervalSeconds) {
+    public synchronized void startFetching(long intervalSeconds) {
         if (executor != null) {return;}
         executor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory());
         executor.scheduleAtFixedRate(this::fetchAndMerge, intervalSeconds, intervalSeconds,
@@ -226,6 +226,8 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
                                 localHlcMap.put(path, remoteHlc);
                                 hlc = hlc.receive(remoteHlc, System.currentTimeMillis());
                             }
+                            lastChangeTime.put(path, java.time.Instant.now());
+                            convergedKeys.remove(path);
                             final byte[] c = content;
                             listeners.forEach(l -> l.accept(path, c));
                         }
@@ -263,6 +265,8 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
                         byte[] mergedBytes = CrdtSidecarSerializer.serializeGSet(merged);
                         Files.createDirectories(localFile.getParent());
                         Files.write(localFile, mergedBytes);
+                        lastChangeTime.put(path, java.time.Instant.now());
+                        convergedKeys.remove(path);
                         final byte[] mb = mergedBytes;
                         listeners.forEach(l -> l.accept(path, mb));
                     }
@@ -299,6 +303,8 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
                         byte[] mergedBytes = CrdtSidecarSerializer.serializeOrSet(merged);
                         Files.createDirectories(localFile.getParent());
                         Files.write(localFile, mergedBytes);
+                        lastChangeTime.put(path, java.time.Instant.now());
+                        convergedKeys.remove(path);
                         final byte[] mb = mergedBytes;
                         listeners.forEach(l -> l.accept(path, mb));
                     }
@@ -306,7 +312,6 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
             }
         }
     }
-
 
     private void mergeDefault(org.eclipse.jgit.lib.Repository repo, Ref ref) throws IOException {
         try (var revWalk = new org.eclipse.jgit.revwalk.RevWalk(repo);
@@ -391,20 +396,19 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
     }
 
 
-    private record ParsedHlc(String key, HybridLogicalClock hlc) {}
+    private record ParsedHlc(HybridLogicalClock hlc) {}
 
     static ParsedHlc parseHlcFromMessage(String message) {
         if (!message.startsWith("put: ")) {return null;}
         int hlcIdx = message.lastIndexOf(" hlc=");
         if (hlcIdx < 0) {return null;}
-        String   key    = message.substring(5, hlcIdx);
         String   hlcStr = message.substring(hlcIdx + 5);
         String[] parts  = hlcStr.split(":");
         if (parts.length != 2) {return null;}
         try {
             long physicalMs     = Long.parseLong(parts[0]);
             int  logicalCounter = Integer.parseInt(parts[1]);
-            return new ParsedHlc(key, HybridLogicalClock.of(physicalMs, logicalCounter));
+            return new ParsedHlc(HybridLogicalClock.of(physicalMs, logicalCounter));
         } catch (NumberFormatException e) {
             return null;
         }

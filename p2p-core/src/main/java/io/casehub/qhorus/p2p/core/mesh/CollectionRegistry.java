@@ -17,6 +17,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class CollectionRegistry {
+    private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
+
 
     private final EventLog controlLog;
     private final Map<String, CollectionCreatedEvent> collections = new ConcurrentHashMap<>();
@@ -38,8 +40,7 @@ public class CollectionRegistry {
         MerkleHash prevHash = lastHashForAgent(creator.did());
         String     payload;
         try {
-            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-            payload = mapper.writeValueAsString(java.util.Map.of(
+            payload = MAPPER.writeValueAsString(java.util.Map.of(
                     "v", 1,
                     "collectionId", collectionId.toString(),
                     "name", name,
