@@ -1,7 +1,10 @@
 package io.casehub.qhorus.runtime.governance;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.casehub.platform.api.nlp.AtomicIntent;
 import io.casehub.platform.api.nlp.ConfidenceScore;
+import io.casehub.platform.api.nlp.IntentNormaliser;
+import io.casehub.platform.api.nlp.IntentResolution;
 import io.casehub.qhorus.api.governance.BuiltInGovernanceActs;
 import io.casehub.qhorus.api.governance.GovernanceActMatch;
 import io.casehub.qhorus.api.governance.GovernanceExtractionLayer;
@@ -45,6 +48,23 @@ class GovernanceActDetectorTest {
                 .thenReturn(List.of());
         return new GovernanceActDetector(matchingService, commitmentReader, objectMapper);
     }
+
+    private GovernanceActDetector detectorWithCorpusAndIntent(IntentNormaliser intentNormaliser) {
+        var registry = new InMemoryTemplateRegistry();
+        for (String ns : List.of("task", "review", "escalation", "negotiation", "implicit")) {
+            InputStream is = getClass().getClassLoader()
+                                       .getResourceAsStream("corpus/governance/" + ns + ".corpus.yaml");
+            registry.register(CorpusLoader.loadNamespace(is));
+        }
+        var catalogue        = new DefaultGovernanceActCatalogue(BuiltInGovernanceActs.ALL);
+        var matchingService  = new GovernanceActMatchingService(registry, catalogue);
+        var commitmentReader = mock(io.casehub.qhorus.api.store.CommitmentReader.class);
+        when(commitmentReader.findOpenByObligor(anyString(), any(UUID.class)))
+                .thenReturn(List.of());
+        var intentLayer = new IntentNormaliserExtractionLayer(intentNormaliser, catalogue);
+        return new GovernanceActDetector(matchingService, commitmentReader, objectMapper, intentLayer);
+    }
+
 
     @Test
     void matched_producesAdvisoryWithTemplateEvidence() {
@@ -384,4 +404,138 @@ class GovernanceActDetectorTest {
         assertThat(advisory).isPresent();
         assertThat(advisory.get().source()).isEqualTo("governance:detect");
     }
+
+    @Test
+    void intentLayer_skippedWhenNlpAuditNotEnabled() {
+        IntentNormaliser normaliser = (text, ns) ->
+                                              new IntentResolution.Resolved(
+                                                      new AtomicIntent("approval", ns, java.util.Set.of()),
+                                                      ConfidenceScore.of(0.96),
+                                                      Map.of());
+        var detector      = detectorWithCorpusAndIntent(normaliser);
+        var enabledLayers = java.util.Set.of(GovernanceExtractionLayer.CORPUS_MATCH);
+
+        var advisories = detector.detect(
+                "I approve this review", MessageType.RESPONSE, "alice", UUID.randomUUID(),
+                null, enabledLayers);
+
+        assertThat(advisories.stream()
+                             .filter(a -> "governance:intent-normaliser".equals(a.source()))
+                             .toList()).isEmpty();
+    }
+
+    @Test
+    void intentLayer_firesWhenNlpAuditEnabled() {
+        IntentNormaliser normaliser = (text, ns) ->
+                                              new IntentResolution.Resolved(
+                                                      new AtomicIntent("approval", ns, java.util.Set.of()),
+                                                      ConfidenceScore.of(0.96),
+                                                      Map.of());
+        var detector      = detectorWithCorpusAndIntent(normaliser);
+        var enabledLayers = java.util.Set.of(GovernanceExtractionLayer.NLP_AUDIT);
+
+        var advisories = detector.detect(
+                "I approve this review", MessageType.RESPONSE, "alice", UUID.randomUUID(),
+                null, enabledLayers);
+
+        assertThat(advisories.stream()
+                             .filter(a -> "governance:intent-normaliser".equals(a.source()))
+                             .toList()).isNotEmpty();
+    }
+
+    @Test
+    void intentCorpusMismatch_warningWhenTemplateNamesDiffer() {
+        IntentNormaliser normaliser = (text, ns) ->
+                                              new IntentResolution.Resolved(
+                                                      new AtomicIntent("review_request", ns, java.util.Set.of()),
+                                                      ConfidenceScore.of(0.92),
+                                                      Map.of());
+        var detector = detectorWithCorpusAndIntent(normaliser);
+        var enabledLayers = java.util.Set.of(
+                GovernanceExtractionLayer.CORPUS_MATCH,
+                GovernanceExtractionLayer.NLP_AUDIT);
+
+        var advisories = detector.detect(
+                "assigning bug-fix-123 to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                null, enabledLayers);
+
+        var mismatch = advisories.stream()
+                                 .filter(a -> "governance:intent-corpus-mismatch".equals(a.source()))
+                                 .findFirst();
+        assertThat(mismatch).isPresent();
+        assertThat(mismatch.get().severity()).isEqualTo(Severity.WARNING);
+        assertThat(mismatch.get().suggestedAction()).isEqualTo(SuggestedAction.INVESTIGATE);
+        assertThat(mismatch.get().evidence()).containsKey("corpus_template");
+        assertThat(mismatch.get().evidence()).containsKey("intent_template");
+    }
+
+    @Test
+    void noIntentCorpusMismatch_whenBothAgree() {
+        IntentNormaliser normaliser = (text, ns) -> {
+            if ("governance:task".equals(ns)) {
+                return new IntentResolution.Resolved(
+                        new AtomicIntent("assignment", ns, java.util.Set.of()),
+                        ConfidenceScore.of(0.95),
+                        Map.of());
+            }
+            return new IntentResolution.Unresolved(text);
+        };
+        var detector = detectorWithCorpusAndIntent(normaliser);
+        var enabledLayers = java.util.Set.of(
+                GovernanceExtractionLayer.CORPUS_MATCH,
+                GovernanceExtractionLayer.NLP_AUDIT);
+
+        var advisories = detector.detect(
+                "assigning bug-fix-123 to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                null, enabledLayers);
+
+        assertThat(advisories.stream()
+                             .filter(a -> "governance:intent-corpus-mismatch".equals(a.source()))
+                             .toList()).isEmpty();
+    }
+
+    @Test
+    void noIntentCorpusMismatch_whenCorpusUnmatched() {
+        IntentNormaliser normaliser = (text, ns) ->
+                                              new IntentResolution.Resolved(
+                                                      new AtomicIntent("approval", ns, java.util.Set.of()),
+                                                      ConfidenceScore.of(0.90),
+                                                      Map.of());
+        var detector = detectorWithCorpusAndIntent(normaliser);
+        var enabledLayers = java.util.Set.of(
+                GovernanceExtractionLayer.CORPUS_MATCH,
+                GovernanceExtractionLayer.NLP_AUDIT);
+
+        var advisories = detector.detect(
+                "The weather is nice today",
+                MessageType.COMMAND, "agent-a", UUID.randomUUID(),
+                null, enabledLayers);
+
+        assertThat(advisories.stream()
+                             .filter(a -> "governance:intent-corpus-mismatch".equals(a.source()))
+                             .toList()).isEmpty();
+    }
+
+    @Test
+    void noIntentCorpusMismatch_whenIntentUnresolved() {
+        IntentNormaliser normaliser = (text, ns) ->
+                                              new IntentResolution.Unresolved(text);
+        var detector = detectorWithCorpusAndIntent(normaliser);
+        var enabledLayers = java.util.Set.of(
+                GovernanceExtractionLayer.CORPUS_MATCH,
+                GovernanceExtractionLayer.NLP_AUDIT);
+
+        var advisories = detector.detect(
+                "assigning bug-fix-123 to agent-alpha",
+                MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                null, enabledLayers);
+
+        assertThat(advisories.stream()
+                             .filter(a -> "governance:intent-corpus-mismatch".equals(a.source()))
+                             .toList()).isEmpty();
+    }
+
+
 }

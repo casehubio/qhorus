@@ -22,6 +22,8 @@ public class GovernanceActDetector {
     private static final String STRUCTURED_SOURCE = "governance:structured";
     private static final String MISMATCH_SOURCE   = "governance:mismatch";
     private static final String CORPUS_SOURCE     = "governance:corpus";
+    private static final String INTENT_CORPUS_MISMATCH_SOURCE = "governance:intent-corpus-mismatch";
+
     private static final String UNMATCHED_NAMESPACE = "governance:unmatched";
 
 
@@ -65,10 +67,12 @@ public class GovernanceActDetector {
             advisories.add(structuredAdvisory);
         }
 
+        GovernanceActMatch.Matched corpusMatch = null;
         if (content != null && !content.isBlank()) {
             GovernanceActMatch result = matchingService.match(content, type);
             switch (result) {
                 case GovernanceActMatch.Matched m -> {
+                    corpusMatch = m;
                     if (enabledLayers.contains(io.casehub.qhorus.api.governance.GovernanceExtractionLayer.CORPUS_MATCH)) {
                         advisories.add(corpusAdvisory(m));
                     } else {
@@ -86,8 +90,13 @@ public class GovernanceActDetector {
             }
         }
 
-        if (intentLayer != null && content != null && !content.isBlank()) {
-            advisories.addAll(intentLayer.extract(content, type, sender, channelId));
+        if (intentLayer != null && content != null && !content.isBlank()
+            && enabledLayers.contains(io.casehub.qhorus.api.governance.GovernanceExtractionLayer.NLP_AUDIT)) {
+            List<DispatchAdvisory> intentAdvisories = intentLayer.extract(content, type, sender, channelId);
+            advisories.addAll(intentAdvisories);
+            if (corpusMatch != null) {
+                checkIntentCorpusMismatch(corpusMatch, intentAdvisories, advisories);
+            }
         }
 
         return advisories;
@@ -147,6 +156,33 @@ public class GovernanceActDetector {
                                                        "nlp_template", nlpQualified,
                                                        "nlp_score", nlpMatch.confidence().score()),
                                                 SuggestedAction.INVESTIGATE));
+        }
+    }
+
+    private void checkIntentCorpusMismatch(GovernanceActMatch.Matched corpusMatch,
+                                           List<DispatchAdvisory> intentAdvisories,
+                                           List<DispatchAdvisory> advisories) {
+        for (DispatchAdvisory intentAdvisory : intentAdvisories) {
+            Object intentName = intentAdvisory.evidence().get("template_name");
+            Object intentNs   = intentAdvisory.evidence().get("template_namespace");
+            if (intentName == null || intentNs == null) {
+                continue;
+            }
+            boolean nameMatches = corpusMatch.templateName().equals(intentName);
+            boolean nsMatches   = corpusMatch.namespace().equals(intentNs);
+            if (!nameMatches || !nsMatches) {
+                String corpusQualified = corpusMatch.namespace() + ":" + corpusMatch.templateName();
+                String intentQualified = intentNs + ":" + intentName;
+                advisories.add(new DispatchAdvisory(INTENT_CORPUS_MISMATCH_SOURCE, Severity.WARNING,
+                                                    "Intent-corpus mismatch: corpus detected '" + corpusQualified
+                                                    + "' but intent-normaliser resolved '" + intentQualified + "'",
+                                                    Map.of("corpus_template", corpusQualified,
+                                                           "intent_template", intentQualified,
+                                                           "corpus_score", corpusMatch.confidence().score(),
+                                                           "intent_score", intentAdvisory.evidence().getOrDefault("template_score", 0.0)),
+                                                    SuggestedAction.INVESTIGATE));
+                return;
+            }
         }
     }
 
