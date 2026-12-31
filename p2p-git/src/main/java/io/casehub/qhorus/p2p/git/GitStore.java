@@ -6,6 +6,9 @@ import io.casehub.qhorus.p2p.api.collection.CollectionSemantic;
 import io.casehub.qhorus.p2p.api.collection.LocalStore;
 import io.casehub.qhorus.p2p.api.identity.PeerIdentity;
 import io.casehub.qhorus.p2p.core.clock.HybridLogicalClock;
+import io.casehub.qhorus.p2p.core.collection.CrdtSidecarSerializer;
+import io.casehub.qhorus.p2p.core.crdt.GSet;
+import io.casehub.qhorus.p2p.core.crdt.OrSet;
 import io.casehub.qhorus.p2p.core.identity.Base58Btc;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
@@ -146,6 +149,10 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
 
                 if (semantic == CollectionSemantic.LAST_WRITE) {
                     mergeLastWrite(repo, ref);
+                } else if (semantic == CollectionSemantic.APPEND) {
+                    mergeAppend(repo, ref);
+                } else if (semantic == CollectionSemantic.COLLECT) {
+                    mergeCollect(repo, ref);
                 } else {
                     mergeDefault(repo, ref);
                 }
@@ -223,6 +230,79 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
         }
     }
 
+    private void mergeAppend(org.eclipse.jgit.lib.Repository repo, Ref remotePeerRef) throws IOException {
+        try (var revWalk = new org.eclipse.jgit.revwalk.RevWalk(repo)) {
+            var tipCommit = revWalk.parseCommit(remotePeerRef.getObjectId());
+            try (var treeWalk = new org.eclipse.jgit.treewalk.TreeWalk(repo)) {
+                treeWalk.addTree(tipCommit.getTree());
+                treeWalk.setRecursive(true);
+                while (treeWalk.next()) {
+                    String path        = treeWalk.getPathString();
+                    byte[] remoteBytes = repo.open(treeWalk.getObjectId(0)).getBytes();
+
+                    GSet<String> remoteGSet;
+                    try {remoteGSet = CrdtSidecarSerializer.deserializeGSet(remoteBytes);} catch (Exception e) {
+                        continue;
+                    }
+
+                    Path         localFile = workingDir.resolve(path);
+                    GSet<String> localGSet = GSet.empty();
+                    if (Files.exists(localFile)) {
+                        try {
+                            localGSet = CrdtSidecarSerializer.deserializeGSet(Files.readAllBytes(localFile));
+                        } catch (Exception e) { /* start fresh */ }
+                    }
+
+                    GSet<String> merged = localGSet.merge(remoteGSet);
+                    if (!merged.equals(localGSet)) {
+                        byte[] mergedBytes = CrdtSidecarSerializer.serializeGSet(merged);
+                        Files.createDirectories(localFile.getParent());
+                        Files.write(localFile, mergedBytes);
+                        final byte[] mb = mergedBytes;
+                        listeners.forEach(l -> l.accept(path, mb));
+                    }
+                }
+            }
+        }
+    }
+
+    private void mergeCollect(org.eclipse.jgit.lib.Repository repo, Ref remotePeerRef) throws IOException {
+        try (var revWalk = new org.eclipse.jgit.revwalk.RevWalk(repo)) {
+            var tipCommit = revWalk.parseCommit(remotePeerRef.getObjectId());
+            try (var treeWalk = new org.eclipse.jgit.treewalk.TreeWalk(repo)) {
+                treeWalk.addTree(tipCommit.getTree());
+                treeWalk.setRecursive(true);
+                while (treeWalk.next()) {
+                    String path        = treeWalk.getPathString();
+                    byte[] remoteBytes = repo.open(treeWalk.getObjectId(0)).getBytes();
+
+                    OrSet<String> remoteOrSet;
+                    try {remoteOrSet = CrdtSidecarSerializer.deserializeOrSet(remoteBytes);} catch (Exception e) {
+                        continue;
+                    }
+
+                    Path          localFile  = workingDir.resolve(path);
+                    OrSet<String> localOrSet = OrSet.empty();
+                    if (Files.exists(localFile)) {
+                        try {
+                            localOrSet = CrdtSidecarSerializer.deserializeOrSet(Files.readAllBytes(localFile));
+                        } catch (Exception e) { /* start fresh */ }
+                    }
+
+                    OrSet<String> merged = localOrSet.merge(remoteOrSet);
+                    if (!merged.equals(localOrSet)) {
+                        byte[] mergedBytes = CrdtSidecarSerializer.serializeOrSet(merged);
+                        Files.createDirectories(localFile.getParent());
+                        Files.write(localFile, mergedBytes);
+                        final byte[] mb = mergedBytes;
+                        listeners.forEach(l -> l.accept(path, mb));
+                    }
+                }
+            }
+        }
+    }
+
+
     private void mergeDefault(org.eclipse.jgit.lib.Repository repo, Ref ref) throws IOException {
         try (var revWalk = new org.eclipse.jgit.revwalk.RevWalk(repo);
              var treeWalk = new org.eclipse.jgit.treewalk.TreeWalk(repo)) {
@@ -259,6 +339,32 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
         quarantine(key);
     }
 
+    private byte[] wrapForSemantic(String key, byte[] value) throws IOException {
+        if (semantic == CollectionSemantic.APPEND) {
+            Path         target  = workingDir.resolve(key);
+            GSet<String> current = GSet.empty();
+            if (Files.exists(target)) {
+                try {current = CrdtSidecarSerializer.deserializeGSet(Files.readAllBytes(target));} catch (Exception e) {
+                    current = GSet.empty();
+                }
+            }
+            current = current.add(new String(value, StandardCharsets.UTF_8));
+            return CrdtSidecarSerializer.serializeGSet(current);
+        } else if (semantic == CollectionSemantic.COLLECT) {
+            Path          target  = workingDir.resolve(key);
+            OrSet<String> current = OrSet.empty();
+            if (Files.exists(target)) {
+                try {
+                    current = CrdtSidecarSerializer.deserializeOrSet(Files.readAllBytes(target));
+                } catch (Exception e) {current = OrSet.empty();}
+            }
+            current = current.add(new String(value, StandardCharsets.UTF_8));
+            return CrdtSidecarSerializer.serializeOrSet(current);
+        }
+        return value;
+    }
+
+
     private record ParsedHlc(String key, HybridLogicalClock hlc) {}
 
     static ParsedHlc parseHlcFromMessage(String message) {
@@ -286,16 +392,18 @@ public class GitStore implements LocalStore<String, byte[]>, AutoCloseable {
             localHlcMap.put(key, hlc);
             conflictedKeys.remove(key);
 
+            byte[] dataToWrite = wrapForSemantic(key, value);
+
             Path target = workingDir.resolve(key);
             Path temp   = Files.createTempFile(workingDir, key, ".tmp");
-            Files.write(temp, value);
+            Files.write(temp, dataToWrite);
             Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             git.add().addFilepattern(key).call();
             git.commit()
                .setAuthor(identity.did(), identity.did() + "@qhorus-p2p")
                .setMessage("put: " + key + " hlc=" + hlc.physicalMs() + ":" + hlc.logicalCounter())
                .call();
-            listeners.forEach(l -> l.accept(key, value));
+            listeners.forEach(l -> l.accept(key, dataToWrite));
             if (remoteUrl != null) {
                 pendingPushKeys.add(key);
                 asyncPush(Set.of(key));

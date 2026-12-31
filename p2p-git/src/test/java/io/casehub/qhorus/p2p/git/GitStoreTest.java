@@ -310,5 +310,84 @@ class GitStoreTest {
         assertThat(conflictedKeys).contains("key1");
     }
 
+    @Test
+    void append_reconciliation_unions_peer_branches() throws Exception {
+        Path bareDir = tempDir.resolve("bare");
+        Git.init().setDirectory(bareDir.toFile()).setBare(true).call();
+        String bareUrl = bareDir.toUri().toString();
+
+        Path dirA      = tempDir.resolve("repoA");
+        Path dirB      = tempDir.resolve("repoB");
+        var  identityB = new Ed25519Identity().generate();
+
+        var storeA = GitStore.repo(dirA, bareUrl, identity, CollectionSemantic.APPEND);
+        var storeB = GitStore.repo(dirB, bareUrl, identityB, CollectionSemantic.APPEND);
+        try {
+            storeA.write("entries.dat", "entry-A".getBytes());
+            Thread.sleep(3000);
+            storeB.write("entries.dat", "entry-B".getBytes());
+            Thread.sleep(3000);
+
+            storeA.triggerSync();
+            Thread.sleep(500);
+
+            byte[] result = storeA.read("entries.dat");
+            assertThat(result).isNotNull();
+            io.casehub.qhorus.p2p.core.crdt.GSet<String> gset =
+                    io.casehub.qhorus.p2p.core.collection.CrdtSidecarSerializer.deserializeGSet(result);
+            assertThat(gset.elements()).containsExactlyInAnyOrder("entry-A", "entry-B");
+        } finally {
+            storeA.close();
+            storeB.close();
+        }
+    }
+
+    @Test
+    void collect_reconciliation_unions_peer_branches() throws Exception {
+        Path bareDir = tempDir.resolve("bare");
+        Git.init().setDirectory(bareDir.toFile()).setBare(true).call();
+        String bareUrl = bareDir.toUri().toString();
+
+        Path dirA      = tempDir.resolve("repoA");
+        Path dirB      = tempDir.resolve("repoB");
+        var  identityB = new Ed25519Identity().generate();
+
+        var storeA = GitStore.repo(dirA, bareUrl, identity, CollectionSemantic.COLLECT);
+        var storeB = GitStore.repo(dirB, bareUrl, identityB, CollectionSemantic.COLLECT);
+        try {
+            storeA.write("members.dat", "alice".getBytes());
+            Thread.sleep(3000);
+            storeB.write("members.dat", "bob".getBytes());
+            Thread.sleep(3000);
+
+            storeA.triggerSync();
+            Thread.sleep(500);
+
+            byte[] result = storeA.read("members.dat");
+            assertThat(result).isNotNull();
+            io.casehub.qhorus.p2p.core.crdt.OrSet<String> orset =
+                    io.casehub.qhorus.p2p.core.collection.CrdtSidecarSerializer.deserializeOrSet(result);
+            assertThat(orset.lookup()).containsExactlyInAnyOrder("alice", "bob");
+        } finally {
+            storeA.close();
+            storeB.close();
+        }
+    }
+
+    @Test
+    void append_delete_has_no_effect() {
+        var store = GitStore.localOnly(tempDir, identity, CollectionSemantic.APPEND);
+        store.write("entries.dat", "entry-A".getBytes());
+        store.write("entries.dat", "entry-B".getBytes());
+
+        byte[] before = store.read("entries.dat");
+        io.casehub.qhorus.p2p.core.crdt.GSet<String> gset =
+                io.casehub.qhorus.p2p.core.collection.CrdtSidecarSerializer.deserializeGSet(before);
+        assertThat(gset.elements()).containsExactlyInAnyOrder("entry-A", "entry-B");
+
+        store.remove("entries.dat");
+        assertThat(store.read("entries.dat")).isNull();
+    }
+
 
 }
