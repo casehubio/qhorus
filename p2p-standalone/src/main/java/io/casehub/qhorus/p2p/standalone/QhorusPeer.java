@@ -29,6 +29,7 @@ import io.casehub.qhorus.p2p.standalone.enforcement.P2PProtocolEnforcer;
 import io.casehub.qhorus.p2p.standalone.message.MessagePayload;
 import io.casehub.qhorus.p2p.trust.P2PTrustPolicy;
 import io.casehub.qhorus.p2p.trust.TrustProjection;
+import io.casehub.qhorus.p2p.trust.VouchPolicy;
 import io.casehub.qhorus.p2p.trust.TrustState;
 import io.casehub.qhorus.p2p.trust.TrustTier;
 import io.casehub.qhorus.p2p.trust.TrustTierConfig;
@@ -98,7 +99,7 @@ public class QhorusPeer {
 
         if (tierConfig != null) {
             this.trustState = new TrustState();
-            this.trustProjection = new TrustProjection();
+            this.trustProjection = new TrustProjection(new VouchPolicy(), tierConfig);
             this.trustPolicy = new P2PTrustPolicy(trustState, tierConfig,
                     defaultTrustFloor != null ? defaultTrustFloor : TrustTier.T0);
         } else {

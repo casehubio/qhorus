@@ -112,6 +112,74 @@ class TrustProjectionTest {
         assertThat(state.forDid("did:key:zA").interactionCount()).isZero();
     }
 
+    @Test
+    void vouchTracksRelationship() {
+        var penaltyProjection = new TrustProjection(new VouchPolicy(), TrustTierConfig.defaults());
+        var state             = penaltyProjection.identity();
+        state = penaltyProjection.apply(state, makeEntry("did:key:zVoucher", EventDomain.METADATA, "VOUCH",
+                                                         "did:key:zVouchee|code-review|0.85"));
+        assertThat(state.vouchersOf("did:key:zVouchee")).containsExactly("did:key:zVoucher");
+    }
+
+    @Test
+    void voucherPenalizedWhenVoucheeTrustDrops() {
+        var penaltyProjection = new TrustProjection(new VouchPolicy(), TrustTierConfig.defaults());
+        var state             = penaltyProjection.identity();
+        state = penaltyProjection.apply(state, makeEntry("did:key:zVoucher", EventDomain.METADATA, "VOUCH",
+                                                         "did:key:zVouchee|code-review|0.1"));
+
+        double before = state.forDid("did:key:zVoucher").trustVector().integrity();
+
+        for (int i = 0; i < 5; i++) {
+            state = penaltyProjection.apply(state, makeEntry("did:key:zVouchee", EventDomain.COMMITMENT,
+                                                             "FAILED", "c" + i + "|FAILED"));
+        }
+
+        assertThat(state.forDid("did:key:zVoucher").trustVector().integrity()).isLessThan(before);
+    }
+
+    @Test
+    void noPenaltyWhenVoucheeTrustHealthy() {
+        var penaltyProjection = new TrustProjection(new VouchPolicy(), TrustTierConfig.defaults());
+        var state             = penaltyProjection.identity();
+        state = penaltyProjection.apply(state, makeEntry("did:key:zVoucher", EventDomain.METADATA, "VOUCH",
+                                                         "did:key:zVouchee|code-review|0.85"));
+        state = penaltyProjection.apply(state, makeEntry("did:key:zVouchee", EventDomain.COMMITMENT,
+                                                         "FULFILLED", "c1|FULFILLED"));
+        assertThat(state.forDid("did:key:zVoucher").trustVector().integrity()).isEqualTo(0.5);
+    }
+
+    @Test
+    void noPenaltyWithoutVouchPolicy() {
+        var state = projection.identity();
+        state = projection.apply(state, makeEntry("did:key:zVoucher", EventDomain.METADATA, "VOUCH",
+                                                  "did:key:zVouchee|code-review|0.1"));
+        for (int i = 0; i < 5; i++) {
+            state = projection.apply(state, makeEntry("did:key:zVouchee", EventDomain.COMMITMENT,
+                                                      "FAILED", "c" + i + "|FAILED"));
+        }
+        assertThat(state.forDid("did:key:zVoucher").trustVector().integrity()).isEqualTo(0.5);
+    }
+
+    @Test
+    void multipleVouchersBothPenalized() {
+        var penaltyProjection = new TrustProjection(new VouchPolicy(), TrustTierConfig.defaults());
+        var state             = penaltyProjection.identity();
+        state = penaltyProjection.apply(state, makeEntry("did:key:zV1", EventDomain.METADATA, "VOUCH",
+                                                         "did:key:zVouchee|code-review|0.1"));
+        state = penaltyProjection.apply(state, makeEntry("did:key:zV2", EventDomain.METADATA, "VOUCH",
+                                                         "did:key:zVouchee|code-review|0.1"));
+
+        for (int i = 0; i < 5; i++) {
+            state = penaltyProjection.apply(state, makeEntry("did:key:zVouchee", EventDomain.COMMITMENT,
+                                                             "FAILED", "c" + i + "|FAILED"));
+        }
+
+        assertThat(state.forDid("did:key:zV1").trustVector().integrity()).isLessThan(0.5);
+        assertThat(state.forDid("did:key:zV2").trustVector().integrity()).isLessThan(0.5);
+    }
+
+
     private TrustState applyCommitment(String did, String eventType, String payload) {
         var state = projection.identity();
         return projection.apply(state, makeEntry(did, EventDomain.COMMITMENT, eventType, payload));
