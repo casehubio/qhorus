@@ -65,6 +65,26 @@ class GovernanceActDetectorTest {
         return new GovernanceActDetector(matchingService, commitmentReader, objectMapper, intentLayer);
     }
 
+    private GovernanceActDetector detectorWithCorpusIntentAndFeedback(
+            IntentNormaliser intentNormaliser,
+            GovernanceFeedbackAdapter feedbackAdapter) {
+        var registry = new InMemoryTemplateRegistry();
+        for (String ns : List.of("task", "review", "escalation", "negotiation", "implicit")) {
+            InputStream is = getClass().getClassLoader()
+                                       .getResourceAsStream("corpus/governance/" + ns + ".corpus.yaml");
+            registry.register(CorpusLoader.loadNamespace(is));
+        }
+        var catalogue        = new DefaultGovernanceActCatalogue(BuiltInGovernanceActs.ALL);
+        var matchingService  = new GovernanceActMatchingService(registry, catalogue);
+        var commitmentReader = mock(io.casehub.qhorus.api.store.CommitmentReader.class);
+        when(commitmentReader.findOpenByObligor(anyString(), any(UUID.class)))
+                .thenReturn(List.of());
+        var intentLayer = intentNormaliser != null
+                          ? new IntentNormaliserExtractionLayer(intentNormaliser, catalogue) : null;
+        return new GovernanceActDetector(matchingService, commitmentReader, objectMapper,
+                                         intentLayer, feedbackAdapter);
+    }
+
 
     @Test
     void matched_producesAdvisoryWithTemplateEvidence() {
@@ -537,5 +557,112 @@ class GovernanceActDetectorTest {
                              .toList()).isEmpty();
     }
 
+    @Test
+    void corpusMatch_feedsBackWhenIntentLayerMissed() {
+        IntentNormaliser normaliser = (text, ns) -> new IntentResolution.Unresolved(text);
 
+        var confirmed     = new java.util.concurrent.atomic.AtomicReference<IntentResolution.Resolved>();
+        var confirmedText = new java.util.concurrent.atomic.AtomicReference<String>();
+        io.casehub.platform.api.nlp.IntentFeedback feedback = (resolved, text) -> {
+            confirmed.set(resolved);
+            confirmedText.set(text);
+        };
+
+        var intentRegistry = new StubIntentRegistry();
+        intentRegistry.register(new AtomicIntent("assignment", "governance:task",
+                                                 java.util.Set.of("task", "assignee")));
+        var feedbackAdapter = new GovernanceFeedbackAdapter(intentRegistry, feedback);
+
+        var detector = detectorWithCorpusIntentAndFeedback(normaliser, feedbackAdapter);
+        var enabledLayers = java.util.Set.of(
+                GovernanceExtractionLayer.CORPUS_MATCH,
+                GovernanceExtractionLayer.NLP_AUDIT);
+
+        detector.detect("assigning bug-fix-123 to agent-alpha",
+                        MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                        null, enabledLayers);
+
+        assertThat(confirmed.get()).isNotNull();
+        assertThat(confirmed.get().intent().name()).isEqualTo("assignment");
+        assertThat(confirmedText.get()).isEqualTo("assigning bug-fix-123 to agent-alpha");
+    }
+
+    @Test
+    void corpusMatch_noFeedbackWhenIntentAlsoResolved() {
+        IntentNormaliser normaliser = (text, ns) -> {
+            if ("governance:task".equals(ns)) {
+                return new IntentResolution.Resolved(
+                        new AtomicIntent("assignment", ns, java.util.Set.of()),
+                        ConfidenceScore.of(0.95), Map.of());
+            }
+            return new IntentResolution.Unresolved(text);
+        };
+
+        var                                        confirmed = new java.util.concurrent.atomic.AtomicReference<IntentResolution.Resolved>();
+        io.casehub.platform.api.nlp.IntentFeedback feedback  = (resolved, text) -> confirmed.set(resolved);
+
+        var intentRegistry = new StubIntentRegistry();
+        intentRegistry.register(new AtomicIntent("assignment", "governance:task", java.util.Set.of()));
+        var feedbackAdapter = new GovernanceFeedbackAdapter(intentRegistry, feedback);
+
+        var detector = detectorWithCorpusIntentAndFeedback(normaliser, feedbackAdapter);
+        var enabledLayers = java.util.Set.of(
+                GovernanceExtractionLayer.CORPUS_MATCH,
+                GovernanceExtractionLayer.NLP_AUDIT);
+
+        detector.detect("assigning bug-fix-123 to agent-alpha",
+                        MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                        null, enabledLayers);
+
+        assertThat(confirmed.get()).isNull();
+    }
+
+    @Test
+    void structuredDeclaration_feedsBack() {
+        var confirmed     = new java.util.concurrent.atomic.AtomicReference<IntentResolution.Resolved>();
+        var confirmedText = new java.util.concurrent.atomic.AtomicReference<String>();
+        io.casehub.platform.api.nlp.IntentFeedback feedback = (resolved, text) -> {
+            confirmed.set(resolved);
+            confirmedText.set(text);
+        };
+
+        var intentRegistry = new StubIntentRegistry();
+        intentRegistry.register(new AtomicIntent("assignment", "governance:task",
+                                                 java.util.Set.of("task", "assignee")));
+        var feedbackAdapter = new GovernanceFeedbackAdapter(intentRegistry, feedback);
+
+        var detector = detectorWithCorpusIntentAndFeedback(null, feedbackAdapter);
+        var structured = new io.casehub.qhorus.api.governance.StructuredDeclaration(
+                "governance:task", "assignment",
+                Map.of("task", "bug-123", "assignee", "agent-alpha"));
+        var enabledLayers = java.util.Set.of(GovernanceExtractionLayer.MCP_STRUCTURED);
+
+        detector.detect("handle the bug-123 thing",
+                        MessageType.COMMAND, "agent-lead", UUID.randomUUID(),
+                        structured, enabledLayers);
+
+        assertThat(confirmed.get()).isNotNull();
+        assertThat(confirmed.get().intent().name()).isEqualTo("assignment");
+        assertThat(confirmedText.get()).isEqualTo("handle the bug-123 thing");
+    }
+
+
+    private static class StubIntentRegistry implements io.casehub.platform.api.nlp.IntentRegistry {
+        private final java.util.concurrent.ConcurrentHashMap<String, AtomicIntent> intents = new java.util.concurrent.ConcurrentHashMap<>();
+
+        @Override
+        public void register(AtomicIntent intent) {
+            intents.put(intent.namespace() + ":" + intent.name(), intent);
+        }
+
+        @Override
+        public java.util.Optional<AtomicIntent> resolve(String name, String namespace) {
+            return java.util.Optional.ofNullable(intents.get(namespace + ":" + name));
+        }
+
+        @Override
+        public java.util.Set<AtomicIntent> allIntents(String namespace) {
+            return java.util.Set.of();
+        }
+    }
 }

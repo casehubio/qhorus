@@ -33,6 +33,8 @@ public class GovernanceActDetector {
     private final CommitmentReader commitmentReader;
     private final ObjectMapper objectMapper;
     private final IntentNormaliserExtractionLayer intentLayer;
+    private final GovernanceFeedbackAdapter       feedbackAdapter;
+
 
     public GovernanceActDetector(GovernanceActMatchingService matchingService,
                                   CommitmentReader commitmentReader,
@@ -41,14 +43,24 @@ public class GovernanceActDetector {
     }
 
     public GovernanceActDetector(GovernanceActMatchingService matchingService,
-                                  CommitmentReader commitmentReader,
-                                  ObjectMapper objectMapper,
-                                  IntentNormaliserExtractionLayer intentLayer) {
-        this.matchingService = matchingService;
-        this.commitmentReader = commitmentReader;
-        this.objectMapper = objectMapper;
-        this.intentLayer = intentLayer;
+                                 CommitmentReader commitmentReader,
+                                 ObjectMapper objectMapper,
+                                 IntentNormaliserExtractionLayer intentLayer) {
+        this(matchingService, commitmentReader, objectMapper, intentLayer, null);
     }
+
+    public GovernanceActDetector(GovernanceActMatchingService matchingService,
+                                 CommitmentReader commitmentReader,
+                                 ObjectMapper objectMapper,
+                                 IntentNormaliserExtractionLayer intentLayer,
+                                 GovernanceFeedbackAdapter feedbackAdapter) {
+        this.matchingService  = matchingService;
+        this.commitmentReader = commitmentReader;
+        this.objectMapper     = objectMapper;
+        this.intentLayer      = intentLayer;
+        this.feedbackAdapter  = feedbackAdapter;
+    }
+
 
     public List<DispatchAdvisory> detect(String content, MessageType type,
                                          String sender, UUID channelId) {
@@ -90,12 +102,24 @@ public class GovernanceActDetector {
             }
         }
 
+        boolean intentResolvedSameAct = false;
         if (intentLayer != null && content != null && !content.isBlank()
             && enabledLayers.contains(io.casehub.qhorus.api.governance.GovernanceExtractionLayer.NLP_AUDIT)) {
             List<DispatchAdvisory> intentAdvisories = intentLayer.extract(content, type, sender, channelId);
             advisories.addAll(intentAdvisories);
             if (corpusMatch != null) {
                 checkIntentCorpusMismatch(corpusMatch, intentAdvisories, advisories);
+                intentResolvedSameAct = intentResolvedSameAct(corpusMatch, intentAdvisories);
+            }
+        }
+
+        if (feedbackAdapter != null && feedbackAdapter.isAvailable() && content != null && !content.isBlank()) {
+            if (corpusMatch != null && !intentResolvedSameAct) {
+                feedbackAdapter.confirmAct(corpusMatch.templateName(), corpusMatch.namespace(),
+                                           content, corpusMatch.fields());
+            } else if (structured != null && structuredAdvisory != null) {
+                feedbackAdapter.confirmAct(structured.templateName(), structured.namespace(),
+                                           content, structured.fields());
             }
         }
 
@@ -186,6 +210,17 @@ public class GovernanceActDetector {
         }
     }
 
+    private static boolean intentResolvedSameAct(GovernanceActMatch.Matched corpusMatch,
+                                                 List<DispatchAdvisory> intentAdvisories) {
+        for (DispatchAdvisory a : intentAdvisories) {
+            if (corpusMatch.templateName().equals(a.evidence().get("template_name"))
+                && corpusMatch.namespace().equals(a.evidence().get("template_namespace"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
 
     private DispatchAdvisory matchedAdvisory(GovernanceActMatch.Matched m) {
         Map<String, Object> evidence = new LinkedHashMap<>();
@@ -247,4 +282,5 @@ public class GovernanceActDetector {
                     SuggestedAction.INVESTIGATE));
         }
     }
+
 }

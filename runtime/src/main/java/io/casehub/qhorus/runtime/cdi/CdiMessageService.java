@@ -68,7 +68,8 @@ public class CdiMessageService extends MessageService {
                              Instance<io.casehub.qhorus.runtime.governance.StructuredDeclarationHolder> structuredDeclarationHolderInstance,
                              Instance<io.casehub.platform.api.nlp.IntentNormaliser> intentNormaliserInstance,
                              io.casehub.qhorus.api.governance.GovernanceActCatalogue governanceActCatalogue,
-                             io.casehub.qhorus.runtime.governance.GovernanceSessionReporter governanceSessionReporter) {
+                             io.casehub.qhorus.runtime.governance.GovernanceSessionReporter governanceSessionReporter,
+                             CdiGovernanceFeedbackAdapter governanceFeedbackAdapter) {
         super(channelService, crossTenantChannelStore, currentPrincipal,
               messageStore, commitmentService, messageTypePolicy, rateLimiter, config,
               obligorTrustPolicy, tsr, instanceService, deliverySignalQueue, topicService,
@@ -96,7 +97,8 @@ public class CdiMessageService extends MessageService {
                                 governanceSessionReporter.isAvailable() ? governanceSessionReporter : null)
                         : null;
         setGovernanceActDetector(new io.casehub.qhorus.runtime.governance.GovernanceActDetector(
-                governanceActMatchingService, commitmentStore, objectMapper, intentLayer));
+                governanceActMatchingService, commitmentStore, objectMapper, intentLayer,
+                governanceFeedbackAdapter.isAvailable() ? governanceFeedbackAdapter : null));
         if (structuredDeclarationHolderInstance.isResolvable()) {
             setStructuredDeclarationSupplier(() -> {
                 try {
