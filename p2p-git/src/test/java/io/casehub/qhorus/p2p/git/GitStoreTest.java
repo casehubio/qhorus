@@ -96,7 +96,7 @@ class GitStoreTest {
 
     @Test
     void registerChangeListener_fires_on_write() {
-        var store = GitStore.localOnly(tempDir, identity, CollectionSemantic.LAST_WRITE);
+        var store    = GitStore.localOnly(tempDir, identity, CollectionSemantic.LAST_WRITE);
         var received = new AtomicReference<String>();
         store.registerChangeListener((k, v) -> received.set(k));
         store.write("key1", "content".getBytes());
@@ -178,6 +178,77 @@ class GitStoreTest {
         store.write("deploy.yaml", "content".getBytes());
         Thread.sleep(1000);
         assertThat(failedKeys).contains("deploy.yaml");
+    }
+
+    @Test
+    void write_on_A_fetched_by_B() throws Exception {
+        Path bareDir = tempDir.resolve("bare");
+        Git.init().setDirectory(bareDir.toFile()).setBare(true).call();
+        String bareUrl = bareDir.toUri().toString();
+
+        Path dirA      = tempDir.resolve("repoA");
+        Path dirB      = tempDir.resolve("repoB");
+        var  identityB = new Ed25519Identity().generate();
+
+        var storeA = GitStore.repo(dirA, bareUrl, identity, CollectionSemantic.LAST_WRITE);
+        var storeB = GitStore.repo(dirB, bareUrl, identityB, CollectionSemantic.LAST_WRITE);
+        try {
+            storeA.write("policy.yaml", "version: 1".getBytes());
+            Thread.sleep(3000);
+
+            storeB.triggerSync();
+            Thread.sleep(500);
+
+            assertThat(storeB.read("policy.yaml")).isEqualTo("version: 1".getBytes());
+        } finally {
+            storeA.close();
+            storeB.close();
+        }
+    }
+
+    @Test
+    void fetch_fires_change_listener() throws Exception {
+        Path bareDir = tempDir.resolve("bare");
+        Git.init().setDirectory(bareDir.toFile()).setBare(true).call();
+        String bareUrl = bareDir.toUri().toString();
+
+        Path dirA      = tempDir.resolve("repoA");
+        Path dirB      = tempDir.resolve("repoB");
+        var  identityB = new Ed25519Identity().generate();
+
+        var storeA = GitStore.repo(dirA, bareUrl, identity, CollectionSemantic.LAST_WRITE);
+        var storeB = GitStore.repo(dirB, bareUrl, identityB, CollectionSemantic.LAST_WRITE);
+        try {
+            var changedKeys = new CopyOnWriteArrayList<String>();
+            storeB.registerChangeListener((k, v) -> changedKeys.add(k));
+
+            storeA.write("config.yaml", "v1".getBytes());
+            Thread.sleep(3000);
+
+            storeB.triggerSync();
+            Thread.sleep(500);
+
+            assertThat(changedKeys).contains("config.yaml");
+        } finally {
+            storeA.close();
+            storeB.close();
+        }
+    }
+
+    @Test
+    void close_stops_executor_and_is_idempotent() {
+        var store = GitStore.localOnly(tempDir, identity, CollectionSemantic.LAST_WRITE);
+        store.startFetching(1);
+        store.close();
+        store.close();
+    }
+
+    @Test
+    void startFetching_is_idempotent() {
+        var store = GitStore.localOnly(tempDir, identity, CollectionSemantic.LAST_WRITE);
+        store.startFetching(1);
+        store.startFetching(1);
+        store.close();
     }
 
 
