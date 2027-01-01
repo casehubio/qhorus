@@ -71,40 +71,61 @@ public record AppendResult(Status status, EventLogEntry entry,
 }
 ```
 
+**Thread safety:** `append` acquires a per-agent `ReentrantLock` (keyed
+by `agentDid`) that covers the chain-read, fork-check, and list-add
+atomically. Cross-agent appends remain concurrent (different keys, no
+contention). Without this lock, two threads delivering gossip entries
+for the same agent simultaneously would produce a false
+`EQUIVOCATION_DETECTED` for a legitimate race — the second thread reads
+`E(n)` as the last entry, finds the first thread's `E(n+1)` already
+appended, and misidentifies the continuation as a fork.
+
 ### 2.3 Fork Detection Logic
 
-`verifyChainContinuity` gains a fork check. When a received entry's
-`previousHash` matches an entry in the agent's chain but the next
-entry in the chain has a different hash from the received entry:
+Each agent's chain is maintained as two parallel structures:
+
+```java
+record AgentChain(
+    CopyOnWriteArrayList<EventLogEntry> entries,
+    Map<MerkleHash, Integer> hashIndex,  // hash → position in entries
+    ReentrantLock lock
+) {}
+```
+
+`hashIndex` maps each appended entry's hash to its position. Both
+structures are updated atomically within the per-agent lock. Fork
+detection is O(1):
+
+1. Acquire per-agent lock.
+2. Look up `entry.previousHash()` in `hashIndex`.
+   - Not found → `REJECTED` (broken chain, not equivocation).
+   - Found at position `p` → check if position `p+1` exists.
+     - `p+1` does not exist → this is the next sequential entry → `ACCEPTED`.
+     - `p+1` exists with a different hash → fork:
 
 ```
-Existing chain:  ... → E(n) → E(n+1) → ...
-                         ↑
-Received entry:  ... → E(n) → E'(n+1)   ← fork!
+Existing chain:  ... → E(n)[p] → E(n+1)[p+1] → ...
+                                ↑
+Received entry:  ... → E(n)[p] → E'(n+1)         ← fork!
 
 where E(n+1).hash ≠ E'(n+1).hash
   and E(n+1).previousHash == E'(n+1).previousHash == E(n).hash
 ```
 
 Both `E(n+1)` and `E'(n+1)` are validly signed by the same DID.
-This is unforgeable evidence of equivocation.
-
-The detection walks the agent's chain looking for an entry whose hash
-matches the received entry's `previousHash`. If found and the next
-entry in the chain has a different hash, return
-`EQUIVOCATION_DETECTED` with proof. If `previousHash` doesn't match
-any entry in the chain, return `REJECTED` (broken chain, not
-equivocation).
+This is unforgeable evidence of equivocation. Return
+`EQUIVOCATION_DETECTED` with proof.
+3. If accepted, add `entry` to `entries` and `entry.hash()→size-1` to
+   `hashIndex`, then release lock.
 
 ### 2.4 EquivocationProof
 
 ```java
 public record EquivocationProof(
         String equivocatingDid,
-        MerkleHash forkPoint,        // the shared previousHash
-        EventLogEntry existingEntry, // already in the chain
-        EventLogEntry conflictingEntry, // the fork
-        String detectorDid           // who detected it
+        MerkleHash forkPoint,           // the shared previousHash
+        EventLogEntry existingEntry,    // already in the chain
+        EventLogEntry conflictingEntry  // the fork
 ) {
     public boolean verify(PeerIdentityProvider identityProvider) {
         // 1. Same previousHash
@@ -125,13 +146,20 @@ public record EquivocationProof(
 }
 ```
 
+`detectorDid` is not included. The detecting peer's identity is already
+recorded by the event's `agentDid` field (the METADATA event is authored
+and signed by the detecting peer). A separate field would be redundant
+with the event structure and unused by `verify()`.
+
 ### 2.5 Caller Updates
 
-All gossip ingestion points switch from catch-and-discard to
-structured handling:
+**Gossip ingestion points** switch from catch-and-discard to
+structured handling. Three sites:
 
 ```java
-// GossipAdapter.handleIncoming (and equivalent sites)
+// GossipAdapter.handleIncoming
+// AntiEntropyProtocol.applySyncResponse
+// QhorusPeer.handleGossipEnvelope
 AppendResult result = log.append(envelope.entry());
 switch (result.status()) {
     case ACCEPTED -> { /* normal */ }
@@ -141,6 +169,24 @@ switch (result.status()) {
     }
 }
 ```
+
+**Local-write sites** create entries with a correct sequential
+`previousHash` and are always expected to return `ACCEPTED`. Five sites
+need updating to handle the new return type:
+
+| Site | Location | Handling |
+|------|----------|----------|
+| `P2PChannel.createAndAppend` | p2p-standalone, line 229 | Assert `ACCEPTED`; any other status is `IllegalStateException` |
+| `QhorusPeer.appendControlEntry` | p2p-standalone, line 276 | Same |
+| `ChannelRegistry.createChannel` | p2p-core, line 50 | Same |
+| `CollectionRegistry.createCollection` | p2p-core, line 55 | Same |
+| `ReplicatedCollectionImpl.postAuditEvent` | p2p-core, line 222 | Same |
+
+Local-write sites compute `previousHash` from the chain immediately
+before building the entry. With the per-agent lock from §2.3 covering
+both the hash-read and the append, a local-write EQUIVOCATION_DETECTED
+is impossible — it would require the same peer to have published two
+conflicting entries for its own chain, which is a bug, not equivocation.
 
 ### 2.6 Proof Propagation
 
@@ -188,8 +234,14 @@ public void condemn() {
 This drives `score()` to effectively zero:
 `(r + 1) / (r + 1_000_002)` ≈ 0 for any realistic `r`.
 
-The forgetting factor (λ=0.95) means `s` decays, but recovery
-takes thousands of cycles — effectively permanent trust death.
+`condemn()` is permanent. Equivocation is cryptographic proof of bad
+faith — it cannot be a mistake. The default `BetaReputation` constructor
+uses λ=1.0, so `applyDecayCycle()` is a no-op: `s` never decays. This
+is the correct policy for equivocation. If a mesh configures λ<1.0
+for normal reputation decay, `condemn()` must be exempted (e.g., by
+capping `s ≥ 1_000_000` in the decay cycle). Note: `applyDecayCycle()`
+is not currently scheduled in production; any future decay schedule
+must preserve the permanent condemnation guarantee.
 
 ### 2.8 Deduplication
 
@@ -276,7 +328,13 @@ be self-reported and gameable. The projection looks up the voter's
 network trust score at tally time.
 
 A DID can change its vote by emitting another `GOVERNANCE_VOTE`
-for the same proposalId. Last vote wins.
+for the same proposalId. Last vote wins. For causally concurrent
+re-votes (incomparable vector clocks — e.g., emitted during a network
+partition), the one with the later HLC timestamp wins. This is the
+same tiebreak `causalOrder()` already applies; `GovernanceProjection`
+must implement the same rule: when applying a vote for a (proposalId,
+voterDid) pair that already has a recorded vote, keep the entry with
+the higher HLC timestamp.
 
 ### 3.4 GovernanceProjection
 
@@ -285,6 +343,7 @@ public class GovernanceProjection
         implements EventLogProjection<GovernanceState> {
 
     private final NetworkTrustProjection networkTrust;
+    private final TrustState trustState;   // event-log-derived; for proposer tier checks
     private final GovernanceConfig config;
 
     @Override
@@ -295,17 +354,26 @@ public class GovernanceProjection
     @Override
     public GovernanceState apply(GovernanceState state,
                                  EventLogEntry entry) {
-        if (entry.domain() != EventDomain.METADATA) return state;
-        switch (entry.eventType()) {
-            case "GOVERNANCE_PROPOSE" ->
-                applyProposal(state, entry);
-            case "GOVERNANCE_VOTE" ->
-                applyVote(state, entry);
+        if (entry.domain() == EventDomain.METADATA) {
+            switch (entry.eventType()) {
+                case "GOVERNANCE_PROPOSE" -> applyProposal(state, entry);
+                case "GOVERNANCE_VOTE"    -> applyVote(state, entry);
+                case "VOUCH"              -> applyVouch(state, entry);
+            }
         }
         return state;
     }
 }
 ```
+
+`GovernanceProjection` is registered as an `EventLog` listener (via
+`EventLog.addListener`) in `QhorusPeer`, not invoked through
+`EventLog.project()`. Live `GovernanceState` is maintained
+incrementally — the same pattern as `TrustProjection`. `proposalStatus()`
+queries are O(1) against the live state, not O(n) full-log replays.
+
+`GovernanceProjection.apply()` must also handle `VOUCH` events to
+maintain the `InteractionGraph` used for vote weighting (§3.6).
 
 ### 3.5 GovernanceState
 
@@ -313,8 +381,11 @@ Maintains:
 
 - `Map<String, GovernanceProposal>` — active and resolved proposals
   indexed by proposalId
-- Per-proposal: `Map<String, String>` — votes indexed by voter DID
-  (last vote wins)
+- Per-proposal: `Map<String, GovernanceVoteRecord>` — votes indexed
+  by voter DID, where each record holds the vote value and the HLC
+  timestamp (for concurrent re-vote tiebreaking per §3.3)
+- Per-proposal: `GovernanceOutcome lockedOutcome` — null if ACTIVE,
+  PASSED or FAILED once quorum is first achieved
 
 Exposes:
 
@@ -324,43 +395,83 @@ Exposes:
   weighted AGAINST, weighted ABSTAIN, quorum met, participating
   trust fraction)
 
-Status is computed on query, not stored — a proposal transitions
-from ACTIVE to PASSED/FAILED/EXPIRED when tally conditions are
-met or expiry is reached.
+**Proposal outcome locking:** A proposal locks (transitions to PASSED
+or FAILED) the first time, in causal order, that accumulated votes
+satisfy quorum and produce a weighted majority. Once locked, votes
+applied to that proposal in `apply()` are stored (append-only for
+audit) but do not change the locked outcome. `EXPIRED` is computed at
+query time for proposals that have not locked and whose
+`expiryTimestamp` has passed. This makes outcomes stable once achieved:
+a PASSED proposal cannot later flip to FAILED as more AGAINST votes
+arrive via gossip.
 
 ### 3.6 Vote Weighting and Quorum
 
-When computing a tally, `GovernanceProjection` looks up each
-voter's network trust score from the latest `InteractionGraph`
-via `NetworkTrustProjection.computeGlobalTrust()`.
+**InteractionGraph population:** The `InteractionGraph` for EigenTrust
+is derived entirely from `VOUCH` events in the event log. Each
+`VOUCH(voucherDid, voucheeDid, confidence)` adds
+`graph.addInteraction(voucherDid, voucheeDid, confidence)`.
+`GovernanceProjection.applyVouch()` updates the graph incrementally
+as VOUCH events are processed — no external state required. The graph
+is deterministic: same event log → same graph → same EigenTrust scores.
 
-**Participation:** Sum of network trust scores of all DIDs that
-voted (FOR + AGAINST + ABSTAIN).
+When computing a tally, `GovernanceProjection` calls
+`networkTrust.computeGlobalTrust(interactionGraph)` using the graph
+accumulated to that point. Votes are weighted by the resulting scores.
 
-**Quorum check:** `participation / totalMeshTrust >= quorumThreshold`
+**Participation:** Sum of EigenTrust scores of all DIDs that voted
+(FOR + AGAINST + ABSTAIN).
+
+**Quorum check:** `participation >= quorumThreshold`
+
+`NetworkTrustProjection.computeGlobalTrust()` normalizes all scores
+to sum to 1.0 (see normalization loop in the implementation). Therefore
+`totalMeshTrust` = 1.0 always, and the formula simplifies to
+`participation >= quorumThreshold` — where participation is already a
+fraction of total network trust.
 
 **Outcome (when quorum met):**
 - `weightedFor > weightedAgainst` → PASSED
 - `weightedAgainst >= weightedFor` → FAILED
 
-**Expiry:** If `HybridLogicalClock.now() > expiryTimestamp` and
-quorum not met → EXPIRED.
+(Outcome is applied at the locking moment per §3.5, not re-evaluated
+on every query.)
 
 DIDs with zero network trust can vote but contribute zero weight.
 Sybil clusters are naturally excluded — EigenTrust gives them
-near-zero scores.
+near-zero scores in weakly-connected subgraphs.
 
 ### 3.7 Proposal Validation
 
-`GovernanceProjection` validates proposals on receipt:
+`GovernanceProjection.apply()` validates proposals structurally at
+apply time. Structural validity is time-independent and external-state-free:
 
-1. Proposer's network trust tier meets minimum for the decision type
-2. ProposalId is unique (duplicate proposals ignored)
-3. ExpiryTimestamp is in the future
-4. QuorumThreshold is within configured bounds for the decision type
-5. Action payload contains required fields for the decision type
+1. ProposalId is unique (duplicate proposals ignored)
+2. QuorumThreshold is within configured bounds for the decision type
+3. Action payload contains required fields for the decision type
 
-Invalid proposals are ignored (not stored in state).
+Structurally invalid proposals are not stored.
+
+**Time-based and trust-based checks are computed at query time, not
+apply time.** Apply-time checks on the current clock or current trust
+scores break the determinism guarantee — two peers replaying the same
+log at different times, or at different convergence states, would reach
+different conclusions about which proposals to store.
+
+- **Expiry:** A proposal is `EXPIRED` at query time if
+  `HybridLogicalClock.now() > expiryTimestamp` and the proposal has not
+  locked (§3.5). Historical proposals with past expiry timestamps are
+  stored unconditionally; this is required for correct log replay by
+  peers that sync after the vote duration has elapsed.
+
+- **Proposer tier:** Checked at tally time against the proposer's tier
+  derived from `TrustState` (which is event-log-derived, maintained by
+  `TrustProjection`). If the proposer's tier does not meet the minimum
+  for the decision type, `proposalResult()` annotates the tally as
+  invalid. Using `TrustState`-derived tier (not EigenTrust scores) keeps
+  the check deterministic: `TrustState` is a pure left-fold over the
+  same event log, so all peers with the same log produce the same tier
+  assessment.
 
 ### 3.8 Decision Enactment
 
@@ -368,22 +479,50 @@ Governance outcomes are advisory — the projection computes results,
 consumers query and enforce locally. Same pattern as
 `TrustProjection`/`P2PTrustPolicy`.
 
+**GovernanceState wiring:** `GovernanceProjection` registers as an
+`EventLog` listener in `QhorusPeer` alongside `TrustProjection`.
+`P2PTrustPolicy` receives the live `GovernanceState` as a constructor
+parameter:
+
+```java
+public P2PTrustPolicy(TrustState trustState, TrustTierConfig tierConfig,
+                      TrustTier defaultFloor, GovernanceState governanceState)
+```
+
+`permits()` gains a governance check before the tier floor check:
+if the obligor's DID appears in a locked PASSED `DID_BAN` proposal,
+return `false`. `GovernanceState` is updated incrementally by the
+listener — the check in `permits()` is O(1) (set lookup).
+
 **DID banning:** `P2PTrustPolicy` checks `GovernanceState` for
-passed `DID_BAN` proposals. Banned DIDs are excluded from command
-routing. Their events are still accepted by the EventLog (the chain
-is append-only), but no new work flows to them.
+locked PASSED `DID_BAN` proposals. Banned DIDs are excluded from
+command routing. Their events are still accepted by the EventLog (the
+chain is append-only), but no new work flows to them.
 
 **Channel policy:** `P2PChannel` reads the governance-decided trust
 floor: `max(configuredFloor, governanceFloor)`.
 
-**Mesh federation:** Authorization gate only. The federation
-protocol mechanics (trust credential exchange, discount factor
-application) are a follow-up concern. The governance vote decides
-*whether* to federate; the *how* is a separate design.
+**Mesh federation:** Authorization gate only. The governance vote
+decides *whether* to federate; the *how* (trust credential exchange,
+discount factor application) is tracked in GitHub issue #602.
 
-**Deterministic guarantee:** All peers processing the same event
-log compute the same governance outcomes. Peers may temporarily
-disagree before log convergence; gossip resolves this.
+**Condemned DID governance proposals:** Condemnation of a DID for
+equivocation does not retroactively invalidate proposals that DID
+submitted. The proposal's content is evaluated on its merits. Other
+voters can factor in the `EQUIVOCATION_PROOF` event when deciding
+their votes — the proof appears in the same log, visible to all
+participants before the vote window closes. Automatic invalidation
+creates a perverse incentive: an adversary preparing to equivocate
+could equivocate strategically to suppress a valid governance proposal.
+
+**Deterministic guarantee:** All peers processing the same event log
+compute the same governance outcomes because: (a) `GovernanceProjection`
+is a pure left-fold over log events with no external state reads at
+apply time; (b) the `InteractionGraph` for vote weighting is derived
+from VOUCH events in the same log; (c) proposal outcome locking (§3.5)
+is causal-order-dependent — same events in same causal order → same
+lock point. Peers temporarily disagree during convergence; once logs
+converge, governance state is identical.
 
 ---
 
@@ -413,12 +552,14 @@ disagree before log convergence; gossip resolves this.
 
 | Type | Module | Change |
 |------|--------|--------|
-| `EventLog` | p2p-core | `append` returns `AppendResult`; fork detection in `verifyChainContinuity` |
-| `BetaReputation` | p2p-trust | New `condemn()` method |
+| `EventLog` | p2p-core | `append` returns `AppendResult`; per-agent lock + hashIndex; fork detection O(1) |
+| `BetaReputation` | p2p-trust | New `condemn()` method (permanent, not decaying) |
 | `TrustProjection` | p2p-trust | Handles `EQUIVOCATION_PROOF` event type |
 | `GossipAdapter` | p2p-core | Checks `AppendResult`, propagates proof |
 | `AntiEntropyProtocol` | p2p-core | Checks `AppendResult`, propagates proof |
-| `QhorusPeer` | p2p-standalone | Checks `AppendResult`, propagates proof |
+| `QhorusPeer` | p2p-standalone | Checks `AppendResult`, propagates proof; wires `GovernanceProjection` listener |
+| `P2PTrustPolicy` | p2p-trust | New `GovernanceState` constructor parameter; DID ban check in `permits()` |
+| `P2PChannel` | p2p-standalone | Reads governance trust floor |
 
 ---
 
@@ -428,8 +569,8 @@ disagree before log convergence; gossip resolves this.
   via consensus. The incentive structure (total trust destruction)
   makes equivocation irrational.
 - **Federation protocol mechanics** — governance provides the
-  authorization gate; the trust credential exchange protocol is a
-  follow-up.
+  authorization gate; the trust credential exchange protocol is
+  tracked in GitHub issue #602.
 - **Governance proposal discussion/amendment** — proposals are
   immutable once submitted. A proposer can submit a new proposal
   if the original doesn't reflect the desired action.
