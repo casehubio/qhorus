@@ -500,6 +500,50 @@ is the "witness reputation" dimension from the FIRE trust model.
 
 ---
 
+## 14. Sybil Resistance Configuration
+
+Five mechanisms interact to resist sybil attacks. Three are structural
+(capability scoping, vouch staking, EigenTrust topology). Two are
+configurable per mesh via `SybilConfig`:
+
+### Requester diversity weighting
+
+Each trust-earning event's weight is scaled by the ratio of unique
+counterparties to total interactions. A DID that earns all its trust
+from one counterparty converges toward zero effective weight.
+
+```
+diversityFactor = min(1.0, uniqueCounterparties / (totalInteractions × diversityThreshold))
+```
+
+### Diminishing returns per time window
+
+Trust-earning events are capped per window. Beyond the cap, events
+are recorded as interactions but contribute zero trust weight.
+
+### Configuration
+
+```java
+SybilConfig.defaults()   // threshold=0.3, maxEvents=3/day, window=1 day
+SybilConfig.disabled()   // no diversity or rate limits (personal meshes)
+new SybilConfig(0.5, 5, 3_600_000L)  // custom: stricter diversity, 5/hour
+
+var projection = new TrustProjection(vouchPolicy, tierConfig,
+    decayConfig, SybilConfig.defaults());
+```
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `diversityThreshold` | 0.3 | Minimum unique/total ratio for full weight |
+| `maxEventsPerWindow` | 3 | Trust-earning events per window |
+| `windowMs` | 86,400,000 | Window duration (1 day) |
+
+The extended commitment event payload format
+(`commitmentId|outcome|counterpartyDid`) carries the counterparty DID.
+Events without the third field (backward compatible) apply at full weight.
+
+---
+
 ## References
 
 ### Academic foundations
