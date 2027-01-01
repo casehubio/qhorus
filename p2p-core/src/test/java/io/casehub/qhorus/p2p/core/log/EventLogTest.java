@@ -43,7 +43,8 @@ class EventLogTest {
         var entry1 = createEntry(agentA, MerkleHash.genesis(), 1L, "first");
         log.append(entry1);
         var wrongPrev = createEntry(agentA, MerkleHash.genesis(), 2L, "second");
-        assertThrows(IllegalArgumentException.class, () -> log.append(wrongPrev));
+        var result = log.append(wrongPrev);
+        assertEquals(AppendResult.Status.EQUIVOCATION_DETECTED, result.status());
     }
 
     @Test
@@ -91,7 +92,8 @@ class EventLogTest {
                 "COMMAND",
                 "payload"
         );
-        assertThrows(IllegalArgumentException.class, () -> log.append(entry));
+        var result = log.append(entry);
+        assertEquals(AppendResult.Status.REJECTED, result.status());
     }
 
     @Test
@@ -109,7 +111,8 @@ class EventLogTest {
                 goodEntry.eventType(),
                 "tampered-payload"
         );
-        assertThrows(IllegalArgumentException.class, () -> log.append(tampered));
+        var result = log.append(tampered);
+        assertEquals(AppendResult.Status.REJECTED, result.status());
     }
 
     @Test
@@ -124,6 +127,45 @@ class EventLogTest {
         var ordered = log.causalOrder();
         assertEquals("early", ordered.get(0).payload());
         assertEquals("late", ordered.get(1).payload());
+    }
+
+    @Test
+    void forked_entry_returns_equivocation_detected() {
+        var log = new EventLog(identityProvider);
+        var entry1 = createEntry(agentA, MerkleHash.genesis(), 1L, "original");
+        log.append(entry1);
+
+        var forked = createEntry(agentA, MerkleHash.genesis(), 1L, "forked-payload");
+        AppendResult result = log.append(forked);
+
+        assertEquals(AppendResult.Status.EQUIVOCATION_DETECTED, result.status());
+        assertNotNull(result.equivocationProof());
+        assertEquals(agentA.did(), result.equivocationProof().equivocatingDid());
+        assertEquals(MerkleHash.genesis(), result.equivocationProof().forkPoint());
+        assertTrue(result.equivocationProof().verify(identityProvider));
+    }
+
+    @Test
+    void equivocation_listener_is_notified_on_fork() {
+        var log = new EventLog(identityProvider);
+        var proofs = new java.util.ArrayList<EquivocationProof>();
+        log.addEquivocationListener(proofs::add);
+
+        var entry1 = createEntry(agentA, MerkleHash.genesis(), 1L, "original");
+        log.append(entry1);
+        var forked = createEntry(agentA, MerkleHash.genesis(), 1L, "forked");
+        log.append(forked);
+
+        assertEquals(1, proofs.size());
+        assertEquals(agentA.did(), proofs.get(0).equivocatingDid());
+    }
+
+    @Test
+    void accepted_entry_returns_accepted_status() {
+        var log = new EventLog(identityProvider);
+        var entry = createEntry(agentA, MerkleHash.genesis(), 1L, "test");
+        AppendResult result = log.append(entry);
+        assertEquals(AppendResult.Status.ACCEPTED, result.status());
     }
 
     private EventLogEntry createEntry(PeerIdentity agent, MerkleHash prevHash, long seq, String payload) {

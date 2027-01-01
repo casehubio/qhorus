@@ -18,24 +18,56 @@ public class EventLog {
 
     private final Map<String, List<EventLogEntry>> agentChains = new ConcurrentHashMap<>();
     private final PeerIdentityProvider identityProvider;
+    private final String localDid;
     private final List<Consumer<EventLogEntry>> listeners = new CopyOnWriteArrayList<>();
+    private final List<Consumer<EquivocationProof>> equivocationListeners = new CopyOnWriteArrayList<>();
 
     public EventLog(PeerIdentityProvider identityProvider) {
+        this(identityProvider, "");
+    }
+
+    public EventLog(PeerIdentityProvider identityProvider, String localDid) {
         this.identityProvider = identityProvider;
+        this.localDid = localDid;
     }
 
     public void addListener(Consumer<EventLogEntry> listener) {
         listeners.add(listener);
     }
 
+    public void addEquivocationListener(Consumer<EquivocationProof> listener) {
+        equivocationListeners.add(listener);
+    }
 
-    public void append(EventLogEntry entry) {
-        verify(entry);
+    public AppendResult append(EventLogEntry entry) {
+        if (!verifyHashIntegrity(entry) || !verifySignature(entry)) {
+            return AppendResult.rejected(entry);
+        }
+
+        EquivocationProof proof = detectEquivocation(entry);
+        if (proof != null) {
+            for (var listener : equivocationListeners) {
+                listener.accept(proof);
+            }
+            return AppendResult.equivocation(entry, proof);
+        }
+
+        List<EventLogEntry> chain = agentChains.get(entry.agentDid());
+        if (chain != null && !chain.isEmpty()) {
+            EventLogEntry last = chain.get(chain.size() - 1);
+            if (!entry.previousHash().equals(last.hash())) {
+                return AppendResult.rejected(entry);
+            }
+        } else if (!entry.previousHash().equals(MerkleHash.genesis())) {
+            return AppendResult.rejected(entry);
+        }
+
         agentChains.computeIfAbsent(entry.agentDid(), k -> new CopyOnWriteArrayList<>())
                    .add(entry);
         for (var listener : listeners) {
             listener.accept(entry);
         }
+        return AppendResult.accepted(entry);
     }
 
     public int size() {
@@ -70,42 +102,49 @@ public class EventLog {
         return chain == null ? List.of() : List.copyOf(chain);
     }
 
-    private void verify(EventLogEntry entry) {
-        verifyHashIntegrity(entry);
-        verifySignature(entry);
-        verifyChainContinuity(entry);
-    }
-
-    private void verifyHashIntegrity(EventLogEntry entry) {
+    private boolean verifyHashIntegrity(EventLogEntry entry) {
         MerkleHash recomputed = recomputeHash(entry);
-        if (!recomputed.equals(entry.hash())) {
-            throw new IllegalArgumentException(
-                    "Entry hash does not match recomputed hash — content has been tampered with");
-        }
+        return recomputed.equals(entry.hash());
     }
 
-    private void verifySignature(EventLogEntry entry) {
+    private boolean verifySignature(EventLogEntry entry) {
         PublicKey publicKey = identityProvider.resolvePublicKey(entry.agentDid());
-        if (!entry.verify(publicKey)) {
-            throw new IllegalArgumentException(
-                    "Entry signature verification failed for agent: " + entry.agentDid());
-        }
+        return entry.verify(publicKey);
     }
 
-    private void verifyChainContinuity(EventLogEntry entry) {
+    private EquivocationProof detectEquivocation(EventLogEntry entry) {
         List<EventLogEntry> chain = agentChains.get(entry.agentDid());
         if (chain == null || chain.isEmpty()) {
-            if (!entry.previousHash().equals(MerkleHash.genesis())) {
-                throw new IllegalArgumentException(
-                        "First entry for agent must chain from genesis hash");
-            }
-        } else {
-            EventLogEntry last = chain.get(chain.size() - 1);
-            if (!entry.previousHash().equals(last.hash())) {
-                throw new IllegalArgumentException(
-                        "Entry previousHash does not match last entry hash in agent chain");
+            return null;
+        }
+
+        for (int i = 0; i < chain.size(); i++) {
+            if (chain.get(i).hash().equals(entry.previousHash())) {
+                if (i + 1 < chain.size()) {
+                    EventLogEntry existing = chain.get(i + 1);
+                    if (!existing.hash().equals(entry.hash())) {
+                        return new EquivocationProof(
+                                entry.agentDid(),
+                                entry.previousHash(),
+                                existing,
+                                entry,
+                                localDid);
+                    }
+                }
+                return null;
             }
         }
+
+        if (entry.previousHash().equals(MerkleHash.genesis())
+                && !chain.get(0).hash().equals(entry.hash())) {
+            return new EquivocationProof(
+                    entry.agentDid(),
+                    MerkleHash.genesis(),
+                    chain.get(0),
+                    entry,
+                    localDid);
+        }
+        return null;
     }
 
     private static MerkleHash recomputeHash(EventLogEntry entry) {

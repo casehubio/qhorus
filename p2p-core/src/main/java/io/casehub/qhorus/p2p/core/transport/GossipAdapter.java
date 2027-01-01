@@ -27,15 +27,15 @@ public class GossipAdapter {
     }
 
     public void handleIncoming(TransportMessage message) {
-        if (!"GOSSIP_ENVELOPE".equals(message.type())) { return; }
+        if (!"GOSSIP_ENVELOPE".equals(message.type())) {return;}
         try {
             GossipEnvelope envelope = GossipEnvelope.deserialize(message.payload());
-            EventLog log = channelLogs.get(envelope.channelId());
+            EventLog       log      = channelLogs.get(envelope.channelId());
             if (log != null) {
                 log.append(envelope.entry());
             }
         } catch (Exception e) {
-            // rejected — invalid envelope, bad signature, broken chain, or un-joined channel
+            // deserialization failure — not an EventLog concern
         }
     }
 }

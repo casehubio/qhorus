@@ -28,11 +28,9 @@ public class AntiEntropyProtocol {
     public int applySyncResponse(SyncResponse<EventLogEntry> response) {
         int applied = 0;
         for (EventLogEntry entry : response.missingEntries()) {
-            try {
-                eventLog.append(entry);
+            io.casehub.qhorus.p2p.core.log.AppendResult result = eventLog.append(entry);
+            if (result.status() == io.casehub.qhorus.p2p.core.log.AppendResult.Status.ACCEPTED) {
                 applied++;
-            } catch (IllegalArgumentException e) {
-                // rejected — invalid signature, broken chain, or duplicate
             }
         }
         return applied;
