@@ -54,6 +54,12 @@
 |----------|---------|------------|
 | [mcp-tool-channel-resolution-boundary.md](mcp-tool-channel-resolution-boundary.md) | Resolve channel at @Tool boundary; UUID-first service methods receive ch.id; private helpers get ch.name for read-only only | QhorusMcpTools |
 
+## P2P / Mesh
+
+| Protocol | Summary | Applies to |
+|----------|---------|------------|
+| [p2p-no-network-identity-leak.md](p2p-no-network-identity-leak.md) | P2P code must not leak network identity (IP, transport addresses) — use DIDs or peer counts only; preserves Tor compatibility | p2p-quarkus/, p2p-standalone/, p2p-core/ — health checks, metrics, logging, relay |
+
 ## Message Dispatch / Attestation
 
 | Protocol | Summary | Applies to |
