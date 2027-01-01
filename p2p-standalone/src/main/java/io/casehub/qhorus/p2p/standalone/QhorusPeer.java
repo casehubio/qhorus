@@ -29,10 +29,10 @@ import io.casehub.qhorus.p2p.standalone.enforcement.P2PProtocolEnforcer;
 import io.casehub.qhorus.p2p.standalone.message.MessagePayload;
 import io.casehub.qhorus.p2p.trust.P2PTrustPolicy;
 import io.casehub.qhorus.p2p.trust.TrustProjection;
-import io.casehub.qhorus.p2p.trust.VouchPolicy;
 import io.casehub.qhorus.p2p.trust.TrustState;
 import io.casehub.qhorus.p2p.trust.TrustTier;
 import io.casehub.qhorus.p2p.trust.TrustTierConfig;
+import io.casehub.qhorus.p2p.trust.VouchPolicy;
 
 import java.util.Arrays;
 import java.util.List;
@@ -292,13 +292,16 @@ public class QhorusPeer {
 
     private void handleGossipEnvelope(TransportMessage msg) {
         try {
-            var envelope = GossipEnvelope.deserialize(msg.payload());
-            EventLog log = channelLogs.get(envelope.channelId());
+            var      envelope = io.casehub.qhorus.p2p.core.transport.GossipEnvelope.deserialize(msg.payload());
+            EventLog log      = channelLogs.get(envelope.channelId());
             if (log != null) {
-                log.append(envelope.entry());
+                var result = log.append(envelope.entry());
+                if (result.status() == io.casehub.qhorus.p2p.core.log.AppendResult.Status.EQUIVOCATION_DETECTED) {
+                    // Equivocation detected — proof available via result.equivocationProof()
+                }
             }
         } catch (Exception e) {
-            // rejected — invalid envelope, bad signature, broken chain, or un-joined channel
+            // deserialization failure
         }
     }
 
