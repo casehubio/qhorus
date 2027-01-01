@@ -9,6 +9,11 @@ public class DidTrustRecord {
     private final EnumMap<TrustDimension, BetaReputation> dimensions;
     private final Map<String, BetaReputation>             capabilityCompetence;
     private       long                                    lastSeenMs = -1;
+    private final java.util.Set<String>                   uniqueCounterparties = new java.util.HashSet<>();
+    private       int                                     totalCounterpartyInteractions;
+    private       long                                    windowStartMs = -1;
+    private       int                                     eventsInWindow;
+
 
     public DidTrustRecord() {
         this(1.0);
@@ -40,6 +45,37 @@ public class DidTrustRecord {
             }
         }
     }
+
+    public void addCounterparty(String did) {
+        uniqueCounterparties.add(did);
+        totalCounterpartyInteractions++;
+    }
+
+    public int uniqueCounterpartyCount() {
+        return uniqueCounterparties.size();
+    }
+
+    public int totalCounterpartyInteractions() {
+        return totalCounterpartyInteractions;
+    }
+
+    public int eventsInWindow() {
+        return eventsInWindow;
+    }
+
+    public long windowStartMs() {
+        return windowStartMs;
+    }
+
+    public void resetWindow(long startMs) {
+        this.windowStartMs  = startMs;
+        this.eventsInWindow = 0;
+    }
+
+    public void incrementEventsInWindow() {
+        eventsInWindow++;
+    }
+
 
     public BetaReputation reputation(TrustDimension dim) {
         return dimensions.get(dim);
