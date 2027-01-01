@@ -97,7 +97,10 @@ structures are updated atomically within the per-agent lock. Fork
 detection is O(1):
 
 1. Acquire per-agent lock.
-2. Look up `entry.previousHash()` in `hashIndex`.
+2. If `hashIndex.containsKey(entry.hash())` → `REJECTED` (duplicate,
+   already in chain). Anti-entropy sync routinely delivers entries the
+   recipient already has; this fast-path rejects them in O(1).
+3. Look up `entry.previousHash()` in `hashIndex`.
    - Not found → `REJECTED` (broken chain, not equivocation).
    - Found at position `p` → check if position `p+1` exists.
      - `p+1` does not exist → this is the next sequential entry → `ACCEPTED`.
@@ -115,7 +118,7 @@ where E(n+1).hash ≠ E'(n+1).hash
 Both `E(n+1)` and `E'(n+1)` are validly signed by the same DID.
 This is unforgeable evidence of equivocation. Return
 `EQUIVOCATION_DETECTED` with proof.
-3. If accepted, add `entry` to `entries` and `entry.hash()→size-1` to
+4. If accepted, add `entry` to `entries` and `entry.hash()→size-1` to
    `hashIndex`, then release lock.
 
 ### 2.4 EquivocationProof
@@ -308,7 +311,7 @@ Action payloads are type-specific:
 | Decision type | Action fields |
 |---------------|---------------|
 | `DID_BAN` | `targetDid` |
-| `CHANNEL_POLICY` | `channelId`, `newTrustFloor` (double) |
+| `CHANNEL_POLICY` | `channelId`, `newTrustTier` (string: `"T0"`–`"T4"`) |
 | `MESH_FEDERATION` | `meshId`, `discountFactor` (double) |
 
 **GOVERNANCE_VOTE:**
@@ -356,9 +359,10 @@ public class GovernanceProjection
                                  EventLogEntry entry) {
         if (entry.domain() == EventDomain.METADATA) {
             switch (entry.eventType()) {
-                case "GOVERNANCE_PROPOSE" -> applyProposal(state, entry);
-                case "GOVERNANCE_VOTE"    -> applyVote(state, entry);
-                case "VOUCH"              -> applyVouch(state, entry);
+                case "GOVERNANCE_PROPOSE"  -> applyProposal(state, entry);
+                case "GOVERNANCE_VOTE"     -> applyVote(state, entry);
+                case "VOUCH"               -> applyVouch(state, entry);
+                case "EQUIVOCATION_PROOF"  -> applyCondemnation(state, entry);
             }
         }
         return state;
@@ -372,8 +376,11 @@ public class GovernanceProjection
 incrementally — the same pattern as `TrustProjection`. `proposalStatus()`
 queries are O(1) against the live state, not O(n) full-log replays.
 
-`GovernanceProjection.apply()` must also handle `VOUCH` events to
-maintain the `InteractionGraph` used for vote weighting (§3.6).
+`GovernanceProjection.apply()` also handles:
+- `VOUCH` events — to maintain the `InteractionGraph` for vote
+  weighting (§3.6)
+- `EQUIVOCATION_PROOF` events — to add condemned DIDs to a
+  `Set<String> condemnedDids` in `GovernanceState` (§3.6)
 
 ### 3.5 GovernanceState
 
@@ -386,6 +393,8 @@ Maintains:
   timestamp (for concurrent re-vote tiebreaking per §3.3)
 - Per-proposal: `GovernanceOutcome lockedOutcome` — null if ACTIVE,
   PASSED or FAILED once quorum is first achieved
+- `Set<String> condemnedDids` — DIDs with verified equivocation
+  proofs (§3.6)
 
 Exposes:
 
@@ -405,6 +414,16 @@ query time for proposals that have not locked and whose
 a PASSED proposal cannot later flip to FAILED as more AGAINST votes
 arrive via gossip.
 
+**Post-expiry vote filtering:** `applyVote()` compares the vote
+event's HLC timestamp against the proposal's `expiryTimestamp`. Votes
+with `entry.timestamp() > proposal.expiryTimestamp` are stored for
+audit but excluded from the tally computation. Without this filter,
+a partitioned peer's late-arriving vote could lock a proposal that
+had functionally expired. This check is deterministic — both
+timestamps are event-log data, not real-time clock readings. This is
+distinct from expiry status (§3.7), which uses the current clock for
+query-time display only.
+
 ### 3.6 Vote Weighting and Quorum
 
 **InteractionGraph population:** The `InteractionGraph` for EigenTrust
@@ -419,8 +438,42 @@ When computing a tally, `GovernanceProjection` calls
 `networkTrust.computeGlobalTrust(interactionGraph)` using the graph
 accumulated to that point. Votes are weighted by the resulting scores.
 
-**Participation:** Sum of EigenTrust scores of all DIDs that voted
-(FOR + AGAINST + ABSTAIN).
+**Condemned DID exclusion:** Condemned DIDs (those in
+`GovernanceState.condemnedDids`, populated when `EQUIVOCATION_PROOF`
+events are processed) have their votes excluded from the tally
+computation. Their votes are stored (append-only for audit) but carry
+zero weight and do not count toward participation. This closes the
+gap between equivocation detection and governance: a DID proven to
+have acted in bad faith cannot influence mesh decisions.
+
+**VOUCH-only graph and commitment-only fallback:** VOUCH events are
+the primary source for the `InteractionGraph`. Vouching (Layer 4 in
+the trust bootstrap model) creates the directed trust topology that
+EigenTrust propagates. In a mesh with no VOUCH events, the
+InteractionGraph is empty and `computeGlobalTrust()` returns an empty
+map — all votes would have zero weight, making quorum unreachable.
+
+When the InteractionGraph is empty, the tally falls back to
+`TrustState`-derived scores: each voting DID's weight is its
+`trustVector().minimum()`, normalized so all weights sum to 1.0. This
+preserves trust-weighted governance (high-commitment DIDs vote with
+more weight) but provides weaker sybil resistance than EigenTrust
+(no topology-based isolation of collusion rings). Meshes requiring
+strong sybil resistance in governance should encourage vouching.
+
+**Self-voting on DID_BAN:** The target of a `DID_BAN` proposal may
+vote. Trust weighting is the safeguard: a DID's vote is proportional
+to its earned trust. If a DID has enough trust weight to block its
+own ban single-handedly, the mesh trusts it enough that the ban may
+be unjust. The 0.67 quorum threshold for DID_BAN ensures that even a
+high-trust DID cannot unilaterally block a ban supported by
+two-thirds of the mesh's trust weight. Prohibiting self-voting would
+also create a griefing vector: file `DID_BAN` proposals to silence
+high-trust DIDs on other active votes.
+
+**Participation:** Sum of EigenTrust scores (or fallback scores) of
+all non-condemned DIDs that voted (FOR + AGAINST + ABSTAIN) with
+non-expired timestamps (§3.5).
 
 **Quorum check:** `participation >= quorumThreshold`
 
@@ -428,7 +481,8 @@ accumulated to that point. Votes are weighted by the resulting scores.
 to sum to 1.0 (see normalization loop in the implementation). Therefore
 `totalMeshTrust` = 1.0 always, and the formula simplifies to
 `participation >= quorumThreshold` — where participation is already a
-fraction of total network trust.
+fraction of total network trust. (The TrustState fallback also
+normalizes to 1.0.)
 
 **Outcome (when quorum met):**
 - `weightedFor > weightedAgainst` → PASSED
@@ -519,8 +573,11 @@ could equivocate strategically to suppress a valid governance proposal.
 compute the same governance outcomes because: (a) `GovernanceProjection`
 is a pure left-fold over log events with no external state reads at
 apply time; (b) the `InteractionGraph` for vote weighting is derived
-from VOUCH events in the same log; (c) proposal outcome locking (§3.5)
-is causal-order-dependent — same events in same causal order → same
+from VOUCH events in the same log; (c) the `condemnedDids` set is
+derived from `EQUIVOCATION_PROOF` events in the same log;
+(d) post-expiry vote filtering uses event-log timestamps, not
+real-time clocks; (e) proposal outcome locking (§3.5) is
+causal-order-dependent — same events in same causal order → same
 lock point. Peers temporarily disagree during convergence; once logs
 converge, governance state is identical.
 
