@@ -23,19 +23,11 @@ public class IntentNormaliserExtractionLayer {
 
     private final IntentNormaliser normaliser;
     private final GovernanceActCatalogue catalogue;
-    private final GovernanceSessionReporter sessionReporter;
 
     public IntentNormaliserExtractionLayer(IntentNormaliser normaliser,
                                            GovernanceActCatalogue catalogue) {
-        this(normaliser, catalogue, null);
-    }
-
-    public IntentNormaliserExtractionLayer(IntentNormaliser normaliser,
-                                           GovernanceActCatalogue catalogue,
-                                           GovernanceSessionReporter sessionReporter) {
         this.normaliser = Objects.requireNonNull(normaliser, "normaliser");
         this.catalogue = Objects.requireNonNull(catalogue, "catalogue");
-        this.sessionReporter = sessionReporter;
     }
 
     public List<DispatchAdvisory> extract(String content, MessageType type,
@@ -50,7 +42,6 @@ public class IntentNormaliserExtractionLayer {
                 .toList();
 
         List<DispatchAdvisory> advisories = new ArrayList<>();
-        List<IntentResolution.Resolved> resolvedIntents = new ArrayList<>();
 
         for (String namespace : namespaces) {
             IntentResolution resolution = normaliser.resolve(content, namespace);
@@ -58,7 +49,6 @@ public class IntentNormaliserExtractionLayer {
                 case IntentResolution.Resolved resolved -> {
                     advisories.add(toResolvedAdvisory(resolved, namespace));
                     checkParameterCompleteness(resolved, namespace, advisories);
-                    resolvedIntents.add(resolved);
                 }
                 case IntentResolution.Ambiguous ambiguous ->
                     advisories.add(toAmbiguityAdvisory(ambiguous, namespace));
@@ -69,17 +59,12 @@ public class IntentNormaliserExtractionLayer {
                         if (clause.resolution() instanceof IntentResolution.Resolved r) {
                             advisories.add(toResolvedAdvisory(r, namespace));
                             checkParameterCompleteness(r, namespace, advisories);
-                            resolvedIntents.add(r);
                         } else if (clause.resolution() instanceof IntentResolution.Ambiguous a) {
                             advisories.add(toAmbiguityAdvisory(a, namespace));
                         }
                     }
                 }
             }
-        }
-
-        if (sessionReporter != null && resolvedIntents.size() >= 2) {
-            sessionReporter.reportIfMultiIntent("governance", content, resolvedIntents);
         }
 
         return advisories;

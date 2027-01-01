@@ -93,8 +93,7 @@ public class CdiMessageService extends MessageService {
         io.casehub.qhorus.runtime.governance.IntentNormaliserExtractionLayer intentLayer =
                 intentNormaliserInstance.isResolvable()
                         ? new io.casehub.qhorus.runtime.governance.IntentNormaliserExtractionLayer(
-                                intentNormaliserInstance.get(), governanceActCatalogue,
-                                governanceSessionReporter.isAvailable() ? governanceSessionReporter : null)
+                                intentNormaliserInstance.get(), governanceActCatalogue)
                         : null;
         setGovernanceActDetector(new io.casehub.qhorus.runtime.governance.GovernanceActDetector(
                 governanceActMatchingService, commitmentStore, objectMapper, intentLayer,
