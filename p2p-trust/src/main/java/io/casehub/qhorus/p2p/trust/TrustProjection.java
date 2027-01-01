@@ -8,19 +8,26 @@ public class TrustProjection implements EventLogProjection<TrustState> {
     private final VouchPolicy     vouchPolicy;
     private final TrustTierConfig tierConfig;
     private final DecayConfig     decayConfig;
+    private final SybilConfig     sybilConfig;
 
     public TrustProjection() {
-        this(null, null, DecayConfig.disabled());
+        this(null, null, DecayConfig.disabled(), SybilConfig.disabled());
     }
 
     public TrustProjection(VouchPolicy vouchPolicy, TrustTierConfig tierConfig) {
-        this(vouchPolicy, tierConfig, DecayConfig.disabled());
+        this(vouchPolicy, tierConfig, DecayConfig.disabled(), SybilConfig.disabled());
     }
 
     public TrustProjection(VouchPolicy vouchPolicy, TrustTierConfig tierConfig, DecayConfig decayConfig) {
+        this(vouchPolicy, tierConfig, decayConfig, SybilConfig.disabled());
+    }
+
+    public TrustProjection(VouchPolicy vouchPolicy, TrustTierConfig tierConfig,
+                           DecayConfig decayConfig, SybilConfig sybilConfig) {
         this.vouchPolicy = vouchPolicy;
         this.tierConfig  = tierConfig;
         this.decayConfig = decayConfig;
+        this.sybilConfig = sybilConfig;
     }
 
     @Override
@@ -49,30 +56,69 @@ public class TrustProjection implements EventLogProjection<TrustState> {
     }
 
     private void applyCommitmentEvent(TrustState state, EventLogEntry entry) {
-        String  did      = entry.agentDid();
-        var     record   = state.forDid(did);
+        String did     = entry.agentDid();
+        var    record  = state.forDid(did);
+        long   entryMs = entry.timestamp().physicalMs();
+
+        String[] parts           = entry.payload().split("\\|");
+        String   counterpartyDid = (parts.length >= 3 && !parts[2].isEmpty()) ? parts[2] : null;
+
+        if (counterpartyDid != null) {
+            record.addCounterparty(counterpartyDid);
+        }
+
+        double diversityFactor = computeDiversityFactor(record, counterpartyDid);
+        double rateFactor      = computeRateFactor(record, entryMs);
+
         boolean negative = false;
         switch (entry.eventType()) {
             case "FULFILLED" -> {
-                record.reputation(TrustDimension.COMPETENCE).recordPositive(1.0);
-                record.reputation(TrustDimension.RELIABILITY).recordPositive(1.0);
+                double w = 1.0 * diversityFactor * rateFactor;
+                record.reputation(TrustDimension.COMPETENCE).recordPositive(w);
+                record.reputation(TrustDimension.RELIABILITY).recordPositive(w);
             }
             case "FAILED" -> {
-                record.reputation(TrustDimension.COMPETENCE).recordNegative(1.0);
+                double w = 1.0 * diversityFactor * rateFactor;
+                record.reputation(TrustDimension.COMPETENCE).recordNegative(w);
                 negative = true;
             }
             case "EXPIRED" -> {
-                record.reputation(TrustDimension.RELIABILITY).recordNegative(1.0);
+                double w = 1.0 * diversityFactor * rateFactor;
+                record.reputation(TrustDimension.RELIABILITY).recordNegative(w);
                 negative = true;
             }
             case "DELEGATED" -> {
-                record.reputation(TrustDimension.INTEGRITY).recordNegative(0.5);
+                double w = 0.5 * diversityFactor * rateFactor;
+                record.reputation(TrustDimension.INTEGRITY).recordNegative(w);
                 negative = true;
             }
         }
         if (negative) {
             applyVoucherPenalties(state, did);
         }
+    }
+
+    private double computeDiversityFactor(DidTrustRecord record, String counterpartyDid) {
+        if (counterpartyDid == null || sybilConfig.diversityThreshold() == 0.0) {
+            return 1.0;
+        }
+        int unique = record.uniqueCounterpartyCount();
+        int total  = record.totalCounterpartyInteractions();
+        if (total == 0) {
+            return 1.0;
+        }
+        return Math.min(1.0, (double) unique / (total * sybilConfig.diversityThreshold()));
+    }
+
+    private double computeRateFactor(DidTrustRecord record, long entryMs) {
+        if (sybilConfig.maxEventsPerWindow() == Integer.MAX_VALUE) {
+            return 1.0;
+        }
+        if (record.windowStartMs() < 0 || entryMs >= record.windowStartMs() + sybilConfig.windowMs()) {
+            record.resetWindow(entryMs);
+        }
+        record.incrementEventsInWindow();
+        return record.eventsInWindow() <= sybilConfig.maxEventsPerWindow() ? 1.0 : 0.0;
     }
 
     private void applyMetadataEvent(TrustState state, EventLogEntry entry) {
@@ -117,7 +163,6 @@ public class TrustProjection implements EventLogProjection<TrustState> {
         record.reputation(TrustDimension.COMPETENCE).recordNegative(0.25);
         record.forCapability(capability).recordNegative(0.25);
     }
-
 
     private static final com.fasterxml.jackson.databind.json.JsonMapper MAPPER =
             com.fasterxml.jackson.databind.json.JsonMapper.builder().build();
