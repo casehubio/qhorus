@@ -7,25 +7,39 @@ import io.casehub.qhorus.p2p.core.log.EventLogProjection;
 public class TrustProjection implements EventLogProjection<TrustState> {
     private final VouchPolicy     vouchPolicy;
     private final TrustTierConfig tierConfig;
+    private final DecayConfig     decayConfig;
 
     public TrustProjection() {
-        this.vouchPolicy = null;
-        this.tierConfig  = null;
+        this(null, null, DecayConfig.disabled());
     }
 
     public TrustProjection(VouchPolicy vouchPolicy, TrustTierConfig tierConfig) {
-        this.vouchPolicy = vouchPolicy;
-        this.tierConfig  = tierConfig;
+        this(vouchPolicy, tierConfig, DecayConfig.disabled());
     }
 
+    public TrustProjection(VouchPolicy vouchPolicy, TrustTierConfig tierConfig, DecayConfig decayConfig) {
+        this.vouchPolicy = vouchPolicy;
+        this.tierConfig  = tierConfig;
+        this.decayConfig = decayConfig;
+    }
 
     @Override
     public TrustState identity() {
-        return new TrustState();
+        return new TrustState(decayConfig.lambda());
     }
 
     @Override
     public TrustState apply(TrustState state, EventLogEntry entry) {
+        String did     = entry.agentDid();
+        var    record  = state.forDid(did);
+        long   entryMs = entry.timestamp().physicalMs();
+
+        int cycles = decayConfig.cyclesBetween(record.lastSeenMs(), entryMs);
+        if (cycles > 0) {
+            record.applyDecayCycles(cycles);
+        }
+        record.updateLastSeen(entryMs);
+
         if (entry.domain() == EventDomain.COMMITMENT) {
             applyCommitmentEvent(state, entry);
         } else if (entry.domain() == EventDomain.METADATA) {
@@ -35,8 +49,8 @@ public class TrustProjection implements EventLogProjection<TrustState> {
     }
 
     private void applyCommitmentEvent(TrustState state, EventLogEntry entry) {
-        String did = entry.agentDid();
-        var record = state.forDid(did);
+        String  did      = entry.agentDid();
+        var     record   = state.forDid(did);
         boolean negative = false;
         switch (entry.eventType()) {
             case "FULFILLED" -> {
@@ -66,7 +80,7 @@ public class TrustProjection implements EventLogProjection<TrustState> {
             case "ATTEST" -> applyAttest(state, entry);
             case "VOUCH" -> applyVouch(state, entry);
             case "CAPABILITY_PROOF" -> applyCapabilityProof(state, entry);
-            case "CAPABILITY_CHALLENGE" -> { }
+            case "CAPABILITY_CHALLENGE" -> {}
             case "ATTEST_CHALLENGE" -> applyAttestChallenge(state, entry);
             case "EQUIVOCATION_PROOF" -> applyEquivocationProof(state, entry);
         }
@@ -74,10 +88,10 @@ public class TrustProjection implements EventLogProjection<TrustState> {
 
     private void applyAttest(TrustState state, EventLogEntry entry) {
         String[] parts = entry.payload().split("\\|");
-        if (parts.length < 3) return;
+        if (parts.length < 3) {return;}
         String targetDid = parts[0];
-        String quality = parts[2];
-        var record = state.forDid(targetDid);
+        String quality   = parts[2];
+        var    record    = state.forDid(targetDid);
         if ("positive".equals(quality)) {
             record.reputation(TrustDimension.COMPETENCE).recordPositive(0.5);
         } else if ("negative".equals(quality)) {
@@ -110,7 +124,7 @@ public class TrustProjection implements EventLogProjection<TrustState> {
 
     private void applyEquivocationProof(TrustState state, EventLogEntry entry) {
         try {
-            var json = MAPPER.readTree(entry.payload());
+            var json    = MAPPER.readTree(entry.payload());
             var didNode = json.get("equivocatingDid");
             if (didNode != null && !didNode.asText().isEmpty()) {
                 state.forDid(didNode.asText())
@@ -123,13 +137,13 @@ public class TrustProjection implements EventLogProjection<TrustState> {
 
     private void applyVouch(TrustState state, EventLogEntry entry) {
         String[] parts = entry.payload().split("\\|");
-        if (parts.length < 3) return;
+        if (parts.length < 3) {return;}
         String voucherDid = entry.agentDid();
         String voucheeDid = parts[0];
         try {
-            double confidence = Double.parseDouble(parts[2]);
-            double seed = confidence * 0.3;
-            var voucheeRecord = state.forDid(voucheeDid);
+            double confidence    = Double.parseDouble(parts[2]);
+            double seed          = confidence * 0.3;
+            var    voucheeRecord = state.forDid(voucheeDid);
             for (var dim : TrustDimension.values()) {
                 voucheeRecord.reputation(dim).recordPositive(seed);
             }
@@ -140,9 +154,9 @@ public class TrustProjection implements EventLogProjection<TrustState> {
     }
 
     private void applyVoucherPenalties(TrustState state, String voucheeDid) {
-        if (vouchPolicy == null || tierConfig == null) return;
-        var voucheeRecord = state.forDid(voucheeDid);
-        double penalty = vouchPolicy.computeVoucherPenalty(voucheeRecord, tierConfig, tierConfig.t1());
+        if (vouchPolicy == null || tierConfig == null) {return;}
+        var    voucheeRecord = state.forDid(voucheeDid);
+        double penalty       = vouchPolicy.computeVoucherPenalty(voucheeRecord, tierConfig, tierConfig.t1());
         if (penalty > 0) {
             for (String voucherDid : state.vouchersOf(voucheeDid)) {
                 state.forDid(voucherDid).reputation(TrustDimension.INTEGRITY).recordNegative(penalty);

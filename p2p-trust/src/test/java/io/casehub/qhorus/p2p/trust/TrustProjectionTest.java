@@ -255,7 +255,7 @@ class TrustProjectionTest {
         state = projection.apply(state,
                 makeEntry("did:key:detector", EventDomain.METADATA,
                         "EQUIVOCATION_PROOF", "not-json"));
-        assertThat(state.allRecords()).isEmpty();
+        assertThat(state.forDid("did:key:detector").trustVector().integrity()).isEqualTo(0.5);
     }
 
     private TrustState applyCommitment(String did, String eventType, String payload) {

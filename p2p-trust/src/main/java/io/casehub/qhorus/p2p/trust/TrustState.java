@@ -6,12 +6,20 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class TrustState {
 
-    private final Map<String, DidTrustRecord> records = new ConcurrentHashMap<>();
+    private final Map<String, DidTrustRecord> records            = new ConcurrentHashMap<>();
     private final Map<String, Set<String>>    vouchRelationships = new ConcurrentHashMap<>();
+    private final double                      lambda;
 
+    public TrustState() {
+        this(1.0);
+    }
+
+    public TrustState(double lambda) {
+        this.lambda = lambda;
+    }
 
     public DidTrustRecord forDid(String did) {
-        return records.computeIfAbsent(did, k -> new DidTrustRecord());
+        return records.computeIfAbsent(did, k -> new DidTrustRecord(lambda));
     }
 
     public Map<String, DidTrustRecord> allRecords() {
@@ -25,5 +33,4 @@ public class TrustState {
     public Set<String> vouchersOf(String voucheeDid) {
         return Set.copyOf(vouchRelationships.getOrDefault(voucheeDid, Set.of()));
     }
-
 }
