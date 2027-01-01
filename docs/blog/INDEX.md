@@ -25,3 +25,4 @@
 | [2026-12-30-mdp06-three-bugs-one-root-cause.md](2026-12-30-mdp06-three-bugs-one-root-cause.md) | 2026-12-30 | CollectionRegistry TOCTOU, UUID stability, and HLC ordering — three correctness bugs that all trace to putIfAbsent assumptions |
 | [2026-12-31-mdp07-teaching-git-to-share.md](2026-12-31-mdp07-teaching-git-to-share.md) | 2026-12-31 | GitStore gets branch-per-peer naming, two-phase fetch locking, and push failure notifications |
 | [2026-12-31-mdp04-closing-the-governance-learning-loop.md](2026-12-31-mdp04-closing-the-governance-learning-loop.md) | 2026-12-31 | Wiring IntentNormaliser into governance detection — enabledLayers guard, cross-layer mismatch detection, feedback loop, and multi-act session reporting |
+| [2027-01-01-mdp01-detection-not-prevention.md](2027-01-01-mdp01-detection-not-prevention.md) | 2027-01-01 | Equivocation detection and trust-weighted governance — detection + punishment replaces consensus |
