@@ -19,5 +19,7 @@ public interface GitStoreConfig {
         Optional<String> remoteUrl();
         @WithDefault("LAST_WRITE")
         String semantic();
+        @WithDefault("true")
+        boolean audited();
     }
 }
