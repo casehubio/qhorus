@@ -105,10 +105,12 @@ public class TrustProjection implements EventLogProjection<TrustState> {
     }
 
 
+    private static final com.fasterxml.jackson.databind.json.JsonMapper MAPPER =
+            com.fasterxml.jackson.databind.json.JsonMapper.builder().build();
+
     private void applyEquivocationProof(TrustState state, EventLogEntry entry) {
         try {
-            var json = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
-                    .readTree(entry.payload());
+            var json = MAPPER.readTree(entry.payload());
             var didNode = json.get("equivocatingDid");
             if (didNode != null && !didNode.asText().isEmpty()) {
                 state.forDid(didNode.asText())

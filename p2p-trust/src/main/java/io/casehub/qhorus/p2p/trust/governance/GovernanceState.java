@@ -58,7 +58,8 @@ public class GovernanceState {
         boolean quorumMet = participationFraction >= proposal.quorumThreshold();
 
         GovernanceOutcome outcome;
-        if (System.currentTimeMillis() > proposal.expiryTimestamp()) {
+        long now = System.currentTimeMillis();
+        if (now > proposal.expiryTimestamp()) {
             outcome = quorumMet
                     ? (weightedFor > weightedAgainst
                         ? GovernanceOutcome.PASSED : GovernanceOutcome.FAILED)
