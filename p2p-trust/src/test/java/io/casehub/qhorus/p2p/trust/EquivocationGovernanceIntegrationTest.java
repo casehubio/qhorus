@@ -71,8 +71,10 @@ class EquivocationGovernanceIntegrationTest {
                         "{\"proposalId\":\"ban-1\",\"vote\":\"FOR\"}"));
 
         Map<String, Double> trust = Map.of(
-                voter1.did(), 0.5, voter2.did(), 0.5);
-        var tally = govState.proposalResult("ban-1", trust, 1.0);
+                detector.did(), 0.9, voter1.did(), 0.5, voter2.did(), 0.5);
+        var config = GovernanceConfig.defaults();
+        var tierConfig = TrustTierConfig.defaults();
+        var tally = govState.proposalResult("ban-1", trust, 1.0, config, tierConfig);
         assertThat(tally.outcome()).isEqualTo(GovernanceOutcome.PASSED);
         assertThat(tally.quorumMet()).isTrue();
     }
@@ -114,11 +116,14 @@ class EquivocationGovernanceIntegrationTest {
 
         // Sybils have near-zero network trust; honest has high trust
         Map<String, Double> trust = Map.of(
+                proposer.did(), 0.9,
                 sybil1.did(), 0.001,
                 sybil2.did(), 0.001,
                 sybil3.did(), 0.001,
                 honest.did(), 0.9);
-        var tally = state.proposalResult("p1", trust, 1.0);
+        var config = GovernanceConfig.defaults();
+        var tierConfig = TrustTierConfig.defaults();
+        var tally = state.proposalResult("p1", trust, 1.0, config, tierConfig);
 
         // Despite 3-to-1 vote count, trust-weighted outcome is FAILED
         assertThat(tally.weightedAgainst()).isGreaterThan(tally.weightedFor());

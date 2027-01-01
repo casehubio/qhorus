@@ -30,7 +30,7 @@ public class GovernanceProjection implements EventLogProjection<GovernanceState>
     private void applyProposal(GovernanceState state, EventLogEntry entry) {
         GovernanceProposal proposal = GovernanceProposal.fromJson(entry.payload());
         if (proposal != null) {
-            state.addProposal(proposal);
+            state.addProposal(proposal.withProposerDid(entry.agentDid()));
         }
     }
 

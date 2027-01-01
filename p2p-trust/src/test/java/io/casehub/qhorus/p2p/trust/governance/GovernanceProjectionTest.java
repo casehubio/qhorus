@@ -8,6 +8,8 @@ import io.casehub.qhorus.p2p.core.log.EventLogEntry;
 import io.casehub.qhorus.p2p.core.merkle.MerkleHash;
 import org.junit.jupiter.api.Test;
 
+import io.casehub.qhorus.p2p.trust.TrustTierConfig;
+
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,6 +18,7 @@ class GovernanceProjectionTest {
 
     private final Ed25519Identity identity = new Ed25519Identity();
     private final GovernanceConfig config = GovernanceConfig.defaults();
+    private final TrustTierConfig tierConfig = TrustTierConfig.defaults();
     private final GovernanceProjection projection = new GovernanceProjection(config);
 
     @Test
@@ -32,8 +35,8 @@ class GovernanceProjectionTest {
     void vote_recorded_against_proposal() {
         var state = applyProposalAndVote("p1", "voter1", "FOR");
 
-        Map<String, Double> trust = Map.of("voter1", 0.8);
-        var tally = state.proposalResult("p1", trust, 1.0);
+        Map<String, Double> trust = Map.of("proposer", 0.9, "voter1", 0.8);
+        var tally = state.proposalResult("p1", trust, 1.0, config, tierConfig);
         assertThat(tally.weightedFor()).isEqualTo(0.8);
     }
 
@@ -46,7 +49,7 @@ class GovernanceProjectionTest {
         state = projection.apply(state, makeEntry("voter1", "GOVERNANCE_VOTE",
                 "{\"proposalId\":\"p1\",\"vote\":\"AGAINST\"}"));
 
-        var tally = state.proposalResult("p1", Map.of("voter1", 1.0), 1.0);
+        var tally = state.proposalResult("p1", Map.of("proposer", 0.9, "voter1", 1.0), 1.0, config, tierConfig);
         assertThat(tally.weightedFor()).isEqualTo(0.0);
         assertThat(tally.weightedAgainst()).isEqualTo(1.0);
     }
@@ -60,8 +63,8 @@ class GovernanceProjectionTest {
         state = projection.apply(state, makeEntry("low-trust", "GOVERNANCE_VOTE",
                 "{\"proposalId\":\"p1\",\"vote\":\"AGAINST\"}"));
 
-        Map<String, Double> trust = Map.of("high-trust", 0.9, "low-trust", 0.1);
-        var tally = state.proposalResult("p1", trust, 1.0);
+        Map<String, Double> trust = Map.of("proposer", 0.9, "high-trust", 0.9, "low-trust", 0.1);
+        var tally = state.proposalResult("p1", trust, 1.0, config, tierConfig);
         assertThat(tally.weightedFor()).isEqualTo(0.9);
         assertThat(tally.weightedAgainst()).isEqualTo(0.1);
         assertThat(tally.outcome()).isEqualTo(GovernanceOutcome.PASSED);
@@ -74,8 +77,8 @@ class GovernanceProjectionTest {
         state = projection.apply(state, makeEntry("voter1", "GOVERNANCE_VOTE",
                 "{\"proposalId\":\"p1\",\"vote\":\"FOR\"}"));
 
-        Map<String, Double> trust = Map.of("voter1", 0.1);
-        var tally = state.proposalResult("p1", trust, 1.0);
+        Map<String, Double> trust = Map.of("proposer", 0.9, "voter1", 0.1);
+        var tally = state.proposalResult("p1", trust, 1.0, config, tierConfig);
         assertThat(tally.quorumMet()).isFalse();
         assertThat(tally.outcome()).isEqualTo(GovernanceOutcome.ACTIVE);
     }
@@ -101,8 +104,8 @@ class GovernanceProjectionTest {
         state = projection.apply(state, makeEntry("sybil", "GOVERNANCE_VOTE",
                 "{\"proposalId\":\"p1\",\"vote\":\"FOR\"}"));
 
-        Map<String, Double> trust = Map.of("sybil", 0.0);
-        var tally = state.proposalResult("p1", trust, 1.0);
+        Map<String, Double> trust = Map.of("proposer", 0.9, "sybil", 0.0);
+        var tally = state.proposalResult("p1", trust, 1.0, config, tierConfig);
         assertThat(tally.weightedFor()).isEqualTo(0.0);
     }
 
@@ -112,7 +115,7 @@ class GovernanceProjectionTest {
         state = projection.apply(state, makeEntry("voter1", "GOVERNANCE_VOTE",
                 "{\"proposalId\":\"nonexistent\",\"vote\":\"FOR\"}"));
 
-        assertThat(state.proposalResult("nonexistent", Map.of(), 1.0)).isNull();
+        assertThat(state.proposalResult("nonexistent", Map.of(), 1.0, config, tierConfig)).isNull();
     }
 
     @Test
@@ -132,8 +135,8 @@ class GovernanceProjectionTest {
         state = projection.apply(state, makeEntry("v2", "GOVERNANCE_VOTE",
                 "{\"proposalId\":\"p1\",\"vote\":\"ABSTAIN\"}"));
 
-        Map<String, Double> trust = Map.of("v1", 0.4, "v2", 0.4);
-        var tally = state.proposalResult("p1", trust, 1.0);
+        Map<String, Double> trust = Map.of("proposer", 0.9, "v1", 0.4, "v2", 0.4);
+        var tally = state.proposalResult("p1", trust, 1.0, config, tierConfig);
         assertThat(tally.participationFraction()).isEqualTo(0.8);
         assertThat(tally.quorumMet()).isTrue();
         assertThat(tally.weightedFor()).isEqualTo(0.4);
@@ -146,6 +149,31 @@ class GovernanceProjectionTest {
         var state = projection.identity();
         state = projection.apply(state, makeEntry("did", "FULFILLED", ""));
         assertThat(state.activeProposals()).isEmpty();
+    }
+
+    @Test
+    void proposer_below_minimum_tier_is_rejected() {
+        var state = projection.identity();
+        state = projection.apply(state, makeEntry("low-trust-proposer", "GOVERNANCE_PROPOSE", validProposal("p1")));
+        state = projection.apply(state, makeEntry("voter1", "GOVERNANCE_VOTE",
+                "{\"proposalId\":\"p1\",\"vote\":\"FOR\"}"));
+
+        Map<String, Double> trust = Map.of("low-trust-proposer", 0.3, "voter1", 0.9);
+        var tally = state.proposalResult("p1", trust, 1.0, config, tierConfig);
+        assertThat(tally.outcome()).isEqualTo(GovernanceOutcome.REJECTED);
+        assertThat(tally.weightedFor()).isEqualTo(0);
+    }
+
+    @Test
+    void proposer_at_minimum_tier_is_accepted() {
+        var state = projection.identity();
+        state = projection.apply(state, makeEntry("t3-proposer", "GOVERNANCE_PROPOSE", validProposal("p1")));
+        state = projection.apply(state, makeEntry("voter1", "GOVERNANCE_VOTE",
+                "{\"proposalId\":\"p1\",\"vote\":\"FOR\"}"));
+
+        Map<String, Double> trust = Map.of("t3-proposer", 0.8, "voter1", 0.9);
+        var tally = state.proposalResult("p1", trust, 1.0, config, tierConfig);
+        assertThat(tally.outcome()).isNotEqualTo(GovernanceOutcome.REJECTED);
     }
 
     // -- helpers --
