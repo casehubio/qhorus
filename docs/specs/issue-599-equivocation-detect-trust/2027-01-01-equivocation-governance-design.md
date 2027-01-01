@@ -204,16 +204,37 @@ The detecting peer creates a METADATA event with eventType
     "hash": "<hex>",
     "previousHash": "<hex>",
     "signature": "<base64>",
-    "agentDid": "did:key:z..."
+    "vectorClock": {"did:key:z...": 42},
+    "agentDid": "did:key:z...",
+    "timestamp": {"physicalMs": 1735900800000, "logicalCounter": 0},
+    "domain": "COMMITMENT",
+    "eventType": "FULFILLED",
+    "payload": "commitment-id-123"
   },
   "conflictingEntry": {
     "hash": "<hex>",
     "previousHash": "<hex>",
     "signature": "<base64>",
-    "agentDid": "did:key:z..."
+    "vectorClock": {"did:key:z...": 42},
+    "agentDid": "did:key:z...",
+    "timestamp": {"physicalMs": 1735900801000, "logicalCounter": 0},
+    "domain": "COMMITMENT",
+    "eventType": "DELEGATED",
+    "payload": "commitment-id-123|delegatee-did"
   }
 }
 ```
+
+Each embedded entry includes all 9 `EventLogEntry` fields. This
+enables full independent verification: the receiver can recompute
+the content-addressed hash from all fields
+(`EventLogEntry.computeHash(...)`) and confirm it matches the stated
+`hash` before checking the signature. Without the full fields,
+verification is limited to "this DID signed hash X" without
+confirming "hash X is the content-addressed hash of an actual event"
+— a weaker guarantee. The payload is larger (D6 anticipated this:
+"contains two full entries"), but equivocation is rare and the proof
+is a one-time propagation.
 
 This event is appended to the detecting peer's own chain and
 propagated via normal gossip. Any peer receiving it verifies the
@@ -348,6 +369,7 @@ public class GovernanceProjection
     private final NetworkTrustProjection networkTrust;
     private final TrustState trustState;   // event-log-derived; for proposer tier checks
     private final GovernanceConfig config;
+    private final PeerIdentityProvider identityProvider; // for EQUIVOCATION_PROOF verification
 
     @Override
     public GovernanceState identity() {
@@ -379,8 +401,19 @@ queries are O(1) against the live state, not O(n) full-log replays.
 `GovernanceProjection.apply()` also handles:
 - `VOUCH` events — to maintain the `InteractionGraph` for vote
   weighting (§3.6)
-- `EQUIVOCATION_PROOF` events — to add condemned DIDs to a
-  `Set<String> condemnedDids` in `GovernanceState` (§3.6)
+- `EQUIVOCATION_PROOF` events — `applyCondemnation` deserializes the
+  proof from the JSON payload and calls
+  `EquivocationProof.verify(identityProvider)` (§2.4). Only if
+  verification succeeds is the equivocating DID added to
+  `GovernanceState.condemnedDids`. Invalid proofs are ignored. This
+  mirrors `TrustProjection`'s handling (§2.7): both projections
+  independently verify before acting. Without verification, a
+  malicious DID could forge an `EQUIVOCATION_PROOF` event with
+  invalid signatures to disenfranchise an innocent DID's governance
+  votes — `EventLog.append()` would accept the event (it verifies
+  event-level integrity, not payload semantics) while the forged
+  proof would bypass the cryptographic check that protects against
+  false accusations.
 
 ### 3.5 GovernanceState
 
@@ -611,7 +644,7 @@ converge, governance state is identical.
 |------|--------|--------|
 | `EventLog` | p2p-core | `append` returns `AppendResult`; per-agent lock + hashIndex; fork detection O(1) |
 | `BetaReputation` | p2p-trust | New `condemn()` method (permanent, not decaying) |
-| `TrustProjection` | p2p-trust | Handles `EQUIVOCATION_PROOF` event type |
+| `TrustProjection` | p2p-trust | Handles `EQUIVOCATION_PROOF` event type; new `PeerIdentityProvider` constructor parameter for proof verification |
 | `GossipAdapter` | p2p-core | Checks `AppendResult`, propagates proof |
 | `AntiEntropyProtocol` | p2p-core | Checks `AppendResult`, propagates proof |
 | `QhorusPeer` | p2p-standalone | Checks `AppendResult`, propagates proof; wires `GovernanceProjection` listener |
