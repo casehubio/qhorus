@@ -52,4 +52,8 @@ public class BetaReputation {
     public double s() {
         return s;
     }
+
+    public void condemn() {
+        s = 1_000_000;
+    }
 }

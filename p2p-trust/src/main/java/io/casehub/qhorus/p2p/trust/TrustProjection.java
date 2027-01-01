@@ -68,6 +68,7 @@ public class TrustProjection implements EventLogProjection<TrustState> {
             case "CAPABILITY_PROOF" -> applyCapabilityProof(state, entry);
             case "CAPABILITY_CHALLENGE" -> { }
             case "ATTEST_CHALLENGE" -> applyAttestChallenge(state, entry);
+            case "EQUIVOCATION_PROOF" -> applyEquivocationProof(state, entry);
         }
     }
 
@@ -103,6 +104,20 @@ public class TrustProjection implements EventLogProjection<TrustState> {
         record.forCapability(capability).recordNegative(0.25);
     }
 
+
+    private void applyEquivocationProof(TrustState state, EventLogEntry entry) {
+        try {
+            var json = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+                    .readTree(entry.payload());
+            var didNode = json.get("equivocatingDid");
+            if (didNode != null && !didNode.asText().isEmpty()) {
+                state.forDid(didNode.asText())
+                     .reputation(TrustDimension.INTEGRITY).condemn();
+            }
+        } catch (Exception e) {
+            // malformed proof — ignore
+        }
+    }
 
     private void applyVouch(TrustState state, EventLogEntry entry) {
         String[] parts = entry.payload().split("\\|");

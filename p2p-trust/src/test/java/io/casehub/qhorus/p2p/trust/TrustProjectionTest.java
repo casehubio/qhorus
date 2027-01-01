@@ -232,6 +232,32 @@ class TrustProjectionTest {
     }
 
 
+    @Test
+    void equivocationProofZeroesIntegrity() {
+        String badDid = "did:key:badactor";
+        String proofPayload = "{\"equivocatingDid\":\"" + badDid + "\"}";
+
+        var state = projection.identity();
+        state = projection.apply(state,
+                makeEntry(badDid, EventDomain.COMMITMENT, "FULFILLED", ""));
+        assertThat(state.forDid(badDid).trustVector().integrity()).isGreaterThan(0.4);
+
+        state = projection.apply(state,
+                makeEntry("did:key:detector", EventDomain.METADATA,
+                        "EQUIVOCATION_PROOF", proofPayload));
+
+        assertThat(state.forDid(badDid).trustVector().integrity()).isLessThan(0.001);
+    }
+
+    @Test
+    void equivocationProofIgnoredForMalformedPayload() {
+        var state = projection.identity();
+        state = projection.apply(state,
+                makeEntry("did:key:detector", EventDomain.METADATA,
+                        "EQUIVOCATION_PROOF", "not-json"));
+        assertThat(state.allRecords()).isEmpty();
+    }
+
     private TrustState applyCommitment(String did, String eventType, String payload) {
         var state = projection.identity();
         return projection.apply(state, makeEntry(did, EventDomain.COMMITMENT, eventType, payload));

@@ -69,4 +69,23 @@ class BetaReputationTest {
         assertThat(rep.r()).isCloseTo(2.0, within(1e-9));
         assertThat(rep.s()).isCloseTo(1.0, within(1e-9));
     }
+
+    @Test
+    void condemn_drives_score_to_zero() {
+        var rep = new BetaReputation();
+        rep.recordPositive(100.0);
+        assertThat(rep.score()).isGreaterThan(0.9);
+
+        rep.condemn();
+        assertThat(rep.score()).isLessThan(0.001);
+    }
+
+    @Test
+    void condemn_is_idempotent() {
+        var rep = new BetaReputation();
+        rep.condemn();
+        double first = rep.score();
+        rep.condemn();
+        assertThat(rep.score()).isEqualTo(first);
+    }
 }
