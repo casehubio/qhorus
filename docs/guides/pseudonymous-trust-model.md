@@ -149,6 +149,14 @@ This is why global consensus is unnecessary: the cost of equivocation
 the chain. The incentive structure prevents the attack without preventing
 the action.
 
+**Implementation:** `EventLog.append()` returns `AppendResult` with fork
+detection — `EQUIVOCATION_DETECTED` status carries an `EquivocationProof`
+record. The detecting peer emits an `EQUIVOCATION_PROOF` METADATA event
+via gossip. `TrustProjection` processes the proof and condemns the
+equivocating DID's integrity dimension via `BetaReputation.condemn()`.
+See `p2p-core/log/AppendResult`, `p2p-core/log/EquivocationProof`,
+`p2p-trust/TrustProjection`.
+
 ---
 
 ## 5. Trust Computation
@@ -475,6 +483,13 @@ floor change?", "should this mesh federate with that mesh?" A trust-
 weighted vote where each DID's vote is weighted by its trust score.
 No mining, no staking — reputation-weighted governance. T4 anchor
 peers' votes count more because they've earned it.
+
+**Implementation:** `GovernanceProjection` implements
+`EventLogProjection<GovernanceState>`, processing `GOVERNANCE_PROPOSE`
+and `GOVERNANCE_VOTE` METADATA events with JSON payloads. Vote weights
+come from `NetworkTrustProjection` (EigenTrust-propagated). Per-decision-
+type quorum thresholds via `GovernanceConfig`. Advisory outcomes —
+consumers query and enforce locally. See `p2p-trust/governance/`.
 
 ### Explicit trust recommendations
 
