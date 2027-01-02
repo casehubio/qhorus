@@ -1,6 +1,7 @@
 package io.casehub.qhorus.p2p.simulator;
 
 import io.casehub.qhorus.p2p.api.transport.PeerInfo;
+import io.casehub.qhorus.p2p.api.transport.TransportMessage;
 import io.casehub.qhorus.p2p.core.identity.Ed25519Identity;
 import io.casehub.qhorus.p2p.core.log.EventLog;
 import io.casehub.qhorus.p2p.core.sync.AntiEntropyProtocol;
@@ -83,6 +84,11 @@ public class SimulatedNetwork {
                         "No peer named: " + name));
     }
 
+    public SimulatedTransport transport(String name) {
+        return findByName(name).transport();
+    }
+
+
     public void deliverAll() {
         boolean delivered;
         do {
@@ -121,6 +127,11 @@ public class SimulatedNetwork {
             }
         }
     }
+
+    public void deliverDirect(String name, TransportMessage message) {
+        findByName(name).transport().deliver(message);
+    }
+
 
     public void partition(String name) {
         partitioned.add(findByName(name).peer().identity().did());
