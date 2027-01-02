@@ -15,7 +15,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EventLogThreadSafetyTest {
 
@@ -110,6 +112,59 @@ class EventLogThreadSafetyTest {
 
         assertEquals(agentCount * entriesPerAgent, log.size());
     }
+
+    @Test
+    void concurrent_append_same_agent_same_previousHash_rejects_second() throws Exception {
+        PeerIdentity agent = identity.generate();
+
+        EventLogEntry genesis = EventLogEntry.create(
+                MerkleHash.genesis(),
+                VectorClock.of(Map.of(agent.did(), 1L)),
+                agent.did(),
+                HybridLogicalClock.of(1000L, 0),
+                EventDomain.MESSAGE, "COMMAND", "first",
+                agent.keyPair().getPrivate());
+        log.append(genesis);
+
+        int            attempts = 100;
+        AtomicInteger  accepted = new AtomicInteger(0);
+        AtomicInteger  rejected = new AtomicInteger(0);
+        CountDownLatch ready    = new CountDownLatch(attempts);
+        CountDownLatch go       = new CountDownLatch(1);
+
+        ExecutorService executor = Executors.newFixedThreadPool(attempts);
+        for (int i = 0; i < attempts; i++) {
+            final int seq = i;
+            executor.submit(() -> {
+                EventLogEntry entry = EventLogEntry.create(
+                        genesis.hash(),
+                        VectorClock.of(Map.of(agent.did(), 2L + seq)),
+                        agent.did(),
+                        HybridLogicalClock.of(2000L + seq, 0),
+                        EventDomain.MESSAGE, "COMMAND", "race-" + seq,
+                        agent.keyPair().getPrivate());
+                ready.countDown();
+                try {go.await(5, TimeUnit.SECONDS);} catch (InterruptedException ignored) {}
+                AppendResult result = log.append(entry);
+                if (result.status() == AppendResult.Status.ACCEPTED) {
+                    accepted.incrementAndGet();
+                } else {
+                    rejected.incrementAndGet();
+                }
+            });
+        }
+
+        ready.await(5, TimeUnit.SECONDS);
+        go.countDown();
+        executor.shutdown();
+        executor.awaitTermination(10, TimeUnit.SECONDS);
+
+        assertEquals(1, accepted.get(),
+                     "Exactly one of " + attempts + " concurrent appends with the same previousHash should be accepted");
+        assertEquals(attempts - 1, rejected.get());
+        assertEquals(2, log.size(), "Genesis + one accepted entry");
+    }
+
 
     @Test
     void project_during_concurrent_append_produces_consistent_snapshot() throws Exception {

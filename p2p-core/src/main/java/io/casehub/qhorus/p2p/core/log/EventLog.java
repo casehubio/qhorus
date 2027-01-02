@@ -52,22 +52,32 @@ public class EventLog {
             return AppendResult.equivocation(entry, proof);
         }
 
-        List<EventLogEntry> chain = agentChains.get(entry.agentDid());
-        if (chain != null && !chain.isEmpty()) {
-            EventLogEntry last = chain.get(chain.size() - 1);
-            if (!entry.previousHash().equals(last.hash())) {
-                return AppendResult.rejected(entry);
+        AppendResult[] result = new AppendResult[1];
+        agentChains.compute(entry.agentDid(), (did, chain) -> {
+            if (chain == null) {
+                if (!entry.previousHash().equals(MerkleHash.genesis())) {
+                    result[0] = AppendResult.rejected(entry);
+                    return null;
+                }
+                chain = new CopyOnWriteArrayList<>();
+            } else if (!chain.isEmpty()) {
+                EventLogEntry last = chain.get(chain.size() - 1);
+                if (!entry.previousHash().equals(last.hash())) {
+                    result[0] = AppendResult.rejected(entry);
+                    return chain;
+                }
             }
-        } else if (!entry.previousHash().equals(MerkleHash.genesis())) {
-            return AppendResult.rejected(entry);
-        }
+            chain.add(entry);
+            result[0] = AppendResult.accepted(entry);
+            return chain;
+        });
 
-        agentChains.computeIfAbsent(entry.agentDid(), k -> new CopyOnWriteArrayList<>())
-                   .add(entry);
-        for (var listener : listeners) {
-            listener.accept(entry);
+        if (result[0].status() == AppendResult.Status.ACCEPTED) {
+            for (var listener : listeners) {
+                listener.accept(entry);
+            }
         }
-        return AppendResult.accepted(entry);
+        return result[0];
     }
 
     public int size() {
