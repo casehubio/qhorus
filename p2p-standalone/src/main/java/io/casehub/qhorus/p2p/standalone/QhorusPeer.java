@@ -344,6 +344,14 @@ public class QhorusPeer {
         handleIncomingTransport(message);
     }
 
+    public EventLog channelLogForTest(String channelId) {
+        return channelLogs.get(channelId);
+    }
+
+    public EventLog controlLogForTest() {
+        return controlLog;
+    }
+
 
     public static final class Builder {
         private PeerIdentity identity;

@@ -65,6 +65,7 @@
     <module>p2p-tor</module>
     <module>p2p-tor-external</module>
     <module>p2p-quarkus</module>
+    <module>p2p-simulator</module>
     <module>notifications-inmem-core</module>
     <module>notifications-inmem</module>
     <module>notifications-jpa-common</module>
