@@ -13,6 +13,11 @@ public record GovernanceConfig(Map<GovernanceDecisionType, DecisionConfig> confi
         return configs.getOrDefault(type, DEFAULTS.configs.get(type));
     }
 
+    public io.casehub.qhorus.p2p.trust.federation.FederationCredentialPushConfig federationPushConfig() {
+        return io.casehub.qhorus.p2p.trust.federation.FederationCredentialPushConfig.defaults();
+    }
+
+
     private static final GovernanceConfig DEFAULTS = new GovernanceConfig(new EnumMap<>(Map.of(
             GovernanceDecisionType.CHANNEL_POLICY, new DecisionConfig(0.5, 86_400_000L, TrustTier.T2),
             GovernanceDecisionType.DID_BAN, new DecisionConfig(0.67, 259_200_000L, TrustTier.T3),

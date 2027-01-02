@@ -132,6 +132,7 @@ public class TrustProjection implements EventLogProjection<TrustState> {
             case "EQUIVOCATION_PROOF" -> applyEquivocationProof(state, entry);
             case "PEER_TIMEOUT" -> applyPeerTimeout(state, entry);
             case "PEER_DEPARTURE" -> applyPeerDeparture(state, entry);
+            case "CROSS_MESH_VOUCH" -> applyCrossMeshVouch(state, entry);
         }
     }
 
@@ -232,4 +233,10 @@ public class TrustProjection implements EventLogProjection<TrustState> {
             }
         }
     }
+
+    private void applyCrossMeshVouch(TrustState state, EventLogEntry entry) {
+        state.forDid(entry.agentDid())
+             .reputation(TrustDimension.INTEGRITY).recordPositive(0.25);
+    }
+
 }

@@ -258,6 +258,19 @@ class TrustProjectionTest {
         assertThat(state.forDid("did:key:detector").trustVector().integrity()).isEqualTo(0.5);
     }
 
+
+    @Test
+    void cross_mesh_vouch_records_positive_integrity_on_vouching_peer() {
+        var    state      = projection.identity();
+        String voucherDid = "did:key:shared-peer";
+        state = projection.apply(state, makeEntry(voucherDid, EventDomain.METADATA,
+                                                  "CROSS_MESH_VOUCH",
+                                                  "{\"offerMeshId\":\"mesh-beta\",\"anchorDids\":[\"did:key:anchor1\"]}"));
+        var record = state.forDid(voucherDid);
+        assertThat(record).isNotNull();
+        assertThat(record.trustVector().integrity()).isGreaterThan(0.5);
+    }
+
     private TrustState applyCommitment(String did, String eventType, String payload) {
         var state = projection.identity();
         return projection.apply(state, makeEntry(did, EventDomain.COMMITMENT, eventType, payload));
