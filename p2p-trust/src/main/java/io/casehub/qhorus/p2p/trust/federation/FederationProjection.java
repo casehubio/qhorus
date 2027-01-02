@@ -40,11 +40,13 @@ public class FederationProjection implements EventLogProjection<FederationState>
             String actionType = action.has("action") ? action.get("action").asText() : "federate";
             switch (actionType) {
                 case "federate" -> {
+                    if (!action.has("meshId") || !action.has("discountFactor")) return;
                     String meshId = action.get("meshId").asText();
                     double discountFactor = action.get("discountFactor").asDouble();
                     state.addFederation(FederationRecord.pending(meshId, discountFactor));
                 }
                 case "revoke" -> {
+                    if (!action.has("federationId")) return;
                     String federationId = action.get("federationId").asText();
                     var record = state.federation(federationId);
                     if (record != null && record.status() == FederationStatus.ACTIVE) {
@@ -60,6 +62,7 @@ public class FederationProjection implements EventLogProjection<FederationState>
     private void applyFederationCredential(FederationState state, EventLogEntry entry) {
         try {
             JsonNode node = MAPPER.readTree(entry.payload());
+            if (!node.has("meshId")) return;
             String meshId = node.get("meshId").asText();
             var record = state.federation(meshId);
             if (record == null) return;
@@ -72,6 +75,7 @@ public class FederationProjection implements EventLogProjection<FederationState>
     private void applyFederationDeclined(FederationState state, EventLogEntry entry) {
         try {
             JsonNode node = MAPPER.readTree(entry.payload());
+            if (!node.has("meshId")) return;
             String meshId = node.get("meshId").asText();
             var record = state.federation(meshId);
             if (record != null && record.status() == FederationStatus.OFFER_SENT) {
@@ -83,6 +87,7 @@ public class FederationProjection implements EventLogProjection<FederationState>
     private void applyEmergencySuspend(FederationState state, EventLogEntry entry) {
         try {
             JsonNode node = MAPPER.readTree(entry.payload());
+            if (!node.has("federationId")) return;
             String federationId = node.get("federationId").asText();
             var record = state.federation(federationId);
             if (record != null && record.status() == FederationStatus.ACTIVE) {
@@ -96,6 +101,7 @@ public class FederationProjection implements EventLogProjection<FederationState>
     private void applySuspensionLifted(FederationState state, EventLogEntry entry) {
         try {
             JsonNode node = MAPPER.readTree(entry.payload());
+            if (!node.has("federationId")) return;
             String federationId = node.get("federationId").asText();
             var record = state.federation(federationId);
             if (record != null && record.status() == FederationStatus.EMERGENCY_SUSPENDED) {
@@ -107,6 +113,7 @@ public class FederationProjection implements EventLogProjection<FederationState>
     private void applyFederationRevoked(FederationState state, EventLogEntry entry) {
         try {
             JsonNode node = MAPPER.readTree(entry.payload());
+            if (!node.has("federationId")) return;
             String federationId = node.get("federationId").asText();
             var record = state.federation(federationId);
             if (record != null && (record.status() == FederationStatus.ACTIVE
