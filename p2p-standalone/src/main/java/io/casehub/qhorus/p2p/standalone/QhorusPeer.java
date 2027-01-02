@@ -272,6 +272,7 @@ public class QhorusPeer {
     private P2PChannel getOrCreateChannel(String name, P2PChannelMetadata metadata) {
         return channels.computeIfAbsent(name, n -> {
             EventLog log = channelLogs.computeIfAbsent(n, k -> new EventLog(identityProvider));
+            log.addEquivocationListener(this::handleEquivocationProof);
             if (trustPolicy != null) {
                 if (metadata.trustFloor() != null) {
                     trustPolicy.setChannelTrustFloor(name, metadata.trustFloor());
@@ -296,6 +297,20 @@ public class QhorusPeer {
         controlLog.append(entry);
     }
 
+    private void handleEquivocationProof(io.casehub.qhorus.p2p.core.log.EquivocationProof proof) {
+        String payload;
+        try {
+            payload = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(
+                    Map.of("equivocatingDid", proof.equivocatingDid(),
+                           "forkPoint", proof.forkPoint().toString(),
+                           "detectorDid", proof.detectorDid()));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            payload = "{\"equivocatingDid\":\"" + proof.equivocatingDid() + "\"}";
+        }
+        appendControlEntry(EventDomain.METADATA, "EQUIVOCATION_PROOF", payload);
+    }
+
+
     private void handleIncomingTransport(TransportMessage msg) {
         messageDispatcher.handleIncoming(msg);
     }
@@ -307,7 +322,7 @@ public class QhorusPeer {
             if (log != null) {
                 var result = log.append(envelope.entry());
                 if (result.status() == io.casehub.qhorus.p2p.core.log.AppendResult.Status.EQUIVOCATION_DETECTED) {
-                    // Equivocation detected — proof available via result.equivocationProof()
+                    handleEquivocationProof(result.equivocationProof());
                 }
             }
         } catch (Exception e) {
