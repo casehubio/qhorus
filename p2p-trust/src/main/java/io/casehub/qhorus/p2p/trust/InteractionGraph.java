@@ -29,6 +29,34 @@ public class InteractionGraph {
         return nodes.size();
     }
 
+
+    public double totalOutgoingWeight(String did) {
+        return edges.getOrDefault(did, Map.of()).values().stream()
+                    .mapToDouble(Double::doubleValue).sum();
+    }
+
+
+    public void removeNode(String did) {
+        nodes.remove(did);
+        edges.remove(did);
+        for (Map<String, Double> outgoing : edges.values()) {
+            outgoing.remove(did);
+        }
+    }
+
+
+    public void removeEdge(String from, String to) {
+        var outgoing = edges.get(from);
+        if (outgoing != null) {
+            outgoing.remove(to);
+        }
+    }
+
+
+    public void clearEdgesFrom(String did) {
+        edges.remove(did);
+    }
+
     public Map<String, Map<String, Double>> normalizedMatrix() {
         var normalized = new HashMap<String, Map<String, Double>>();
         for (var entry : edges.entrySet()) {
