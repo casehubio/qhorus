@@ -5,13 +5,14 @@ import io.casehub.qhorus.p2p.api.transport.PeerInfo;
 import io.casehub.qhorus.p2p.api.transport.TransportMessage;
 import io.casehub.qhorus.p2p.api.transport.TransportProvider;
 import io.casehub.qhorus.p2p.core.identity.Ed25519Identity;
-import io.casehub.qhorus.p2p.core.peer.PeerState;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.function.Consumer;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class QhorusPeerBuilderTest {
 
@@ -66,6 +67,32 @@ class QhorusPeerBuilderTest {
                 .capabilities("code-review", "testing")
                 .build();
         assertEquals(List.of("code-review", "testing"), peer.capabilities());
+    }
+
+
+    @Test
+    void builder_accepts_optional_federation_provider() {
+        var identity = new Ed25519Identity();
+        var peer = QhorusPeer.builder()
+                             .identity(identity.generate())
+                             .transport(new StubTransport())
+                             .discovery(new StubDiscovery())
+                             .federationProvider(new StubFederationProvider())
+                             .build();
+        assertNotNull(peer);
+    }
+
+    static class StubFederationProvider implements io.casehub.qhorus.p2p.api.federation.FederationProvider {
+        @Override
+        public void start(io.casehub.qhorus.p2p.api.identity.PeerIdentity localAnchor,
+                          io.casehub.qhorus.p2p.api.federation.FederationMessageHandler handler) {}
+
+        @Override
+        public void sendMessage(io.casehub.qhorus.p2p.api.federation.AnchorEndpoint remoteAnchor,
+                                io.casehub.qhorus.p2p.api.federation.FederationMessage message) {}
+
+        @Override
+        public void stop() {}
     }
 
     static class StubTransport implements TransportProvider {

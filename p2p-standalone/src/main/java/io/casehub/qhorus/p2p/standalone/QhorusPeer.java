@@ -77,13 +77,16 @@ public class QhorusPeer {
     private final TrustState trustState;
     private final TrustProjection trustProjection;
     private final P2PTrustPolicy trustPolicy;
+    private final io.casehub.qhorus.p2p.api.federation.FederationProvider federationProvider;
+
     private BiConsumer<String, EventLogEntry> broadcaster;
     private ScheduledExecutorService scheduler;
 
     private QhorusPeer(PeerIdentity peerIdentity, TransportProvider transport,
                        DiscoveryProvider discovery, List<String> capabilities,
                        Map<String, ChannelProtocol> protocols,
-                       TrustTierConfig tierConfig, TrustTier defaultTrustFloor) {
+                       TrustTierConfig tierConfig, TrustTier defaultTrustFloor,
+                       io.casehub.qhorus.p2p.api.federation.FederationProvider federationProvider) {
         this.peerIdentity = peerIdentity;
         this.identityProvider = new Ed25519Identity();
         this.transport = transport;
@@ -107,6 +110,7 @@ public class QhorusPeer {
             this.trustProjection = null;
             this.trustPolicy = null;
         }
+        this.federationProvider = federationProvider;
     }
 
     public static Builder builder() {
@@ -236,6 +240,12 @@ public class QhorusPeer {
         return channelRegistry.allChannels();
     }
 
+    public void emergencySuspend(String federationId) {
+        appendControlEntry(EventDomain.METADATA, "EMERGENCY_SUSPEND",
+                           "{\"federationId\":\"" + federationId + "\"}");
+    }
+
+
     public <K, V> CollectionBuilder<K, V> collection(String name) {
         return CollectionBuilder.<K, V>named(name)
                                 .identity(peerIdentity)
@@ -331,6 +341,8 @@ public class QhorusPeer {
         private Map<String, ChannelProtocol> protocols;
         private TrustTierConfig trustTierConfig;
         private TrustTier defaultTrustFloor;
+        private io.casehub.qhorus.p2p.api.federation.FederationProvider federationProvider;
+
 
         private Builder() {}
 
@@ -369,6 +381,11 @@ public class QhorusPeer {
             return this;
         }
 
+        public Builder federationProvider(io.casehub.qhorus.p2p.api.federation.FederationProvider provider) {
+            this.federationProvider = provider;
+            return this;
+        }
+
 
         public QhorusPeer build() {
             if (identity == null) {
@@ -381,7 +398,7 @@ public class QhorusPeer {
                 discovery = deriveDiscovery(transport);
             }
             return new QhorusPeer(identity, transport, discovery, capabilities, protocols,
-                    trustTierConfig, defaultTrustFloor);
+                    trustTierConfig, defaultTrustFloor, federationProvider);
         }
 
         private DiscoveryProvider deriveDiscovery(TransportProvider transport) {
