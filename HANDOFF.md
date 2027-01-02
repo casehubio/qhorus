@@ -2,19 +2,15 @@
 
 ## What happened
 
-**Session 7 (2027-01-02):** Completed three issues across three stacked branches, all in the pseudonymous trust domain.
+**Session 8 (2027-01-02):** Built the Level 1 deterministic simulator for P2P mesh testing — Phase 1 of #608.
 
-**#586 — Pseudonymous trust DID reputation:** Wired time-based inactivity decay into `TrustProjection`. `BetaReputation.applyDecayCycle()` existed but was dead code — nobody called it, and `DidTrustRecord` always created `BetaReputation` with lambda=1.0 (no decay). Added `DecayConfig` record (lambda + interval), last-seen HLC tracking per DID, and proportional decay cycles in `TrustProjection.apply()`. Default lambda 0.95 per day.
+New `p2p-simulator` module with `SimulatedNetwork` wrapping N `QhorusPeer` instances via `SimulatedTransport` and `SimulatedDiscovery`, connected to an in-memory message bus with controllable delivery. `deliverAll()` flushes gossip synchronously, `partition()/heal()` toggles connectivity, `runAntiEntropy()` syncs diverged peers via the real `AntiEntropyProtocol`.
 
-**#587 — Sybil resistance for pseudonymous meshes:** Completed the two missing sybil resistance mechanisms. (1) Requester diversity weighting: extended commitment payload to `commitmentId|outcome|counterpartyDid`, `DidTrustRecord` tracks unique counterparty set + total count, trust weight scaled by `min(1.0, unique/(total × threshold))`. (2) Rate limiting: max 3 trust-earning events per day window, events beyond the cap record but contribute zero trust weight. `SybilConfig` record makes both configurable per mesh. Both compose multiplicatively: `effectiveWeight = baseWeight × diversityFactor × rateFactor`.
+9 test scenarios (S1.1-S1.9) proving all 9 correctness properties: transport delivery, gossip fan-out, EventLog integrity, causal ordering, anti-entropy convergence, channel lifecycle, commitment lifecycle, trust/condemnation (equivocation detection + sybil diversity), and CRDT collection convergence. 19 tests total, all passing in ~0.1s.
 
-**#588 — Commitment lifecycle for pseudonymous peers:** Wired the AVAILABILITY trust dimension (was dead code — existed as enum constant, never written to). FULFILLED events now record positive AVAILABILITY. New `PEER_TIMEOUT` and `PEER_DEPARTURE` METADATA events penalise availability. `AbandonmentPolicy` recommends auto-delegation when availability drops below T1 — `selectDelegate()` finds the highest-trust peer with matching capability.
+**Key findings:** (1) After partition heals, anti-entropy must run before new gossip works — the EventLog hash chain makes each entry depend on having received every prior one. (2) Equivocation detection requires forking from a mid-chain entry (one with a successor), not the tip — a tip fork is indistinguishable from normal append.
 
-**Review findings fixed:** FULFILLED → AVAILABILITY positive (without this, T3+ was unreachable); `selectDelegate()` phantom capability entries via `forCapability()`'s `computeIfAbsent` — added `hasCapability()` non-creating check.
-
-**Issue filed:** #607 — Rate limiting should exempt negative trust events (FAILED/EXPIRED get zeroed above the cap, allowing front-loaded positive events to shield failures).
-
-**Previous sessions:** #570 (Phases 1-2), #577 (Phase 3), Session 4 (Phase 4), Session 5 (#578, #571, #581), Session 6 (#584, #591)
+**Previous sessions:** #570 (Phases 1-2), #577 (Phase 3), Session 4 (Phase 4), Session 5 (#578, #571, #581), Session 6 (#584, #591), Session 7 (#586, #587, #588, #607, #605, #606)
 
 ## Blocked on
 
@@ -22,18 +18,15 @@ Nothing.
 
 ## Next action
 
-1. **#602 — Federation protocol mechanics (M/Med)** — next in queue, topic change to inter-mesh trust sharing
-2. **#585 — Tor transport SPI (M/Med)**
-3. **#607 — Rate limiting exempt negative events (XS/Low)** — review finding, quick fix
+1. **#608 Phase 2 — jqwik property-based testing (S1.10-S1.13)** — random operation sequences on random topologies, needs `delay()` and `drop()` on SimulatedNetwork
+2. **#608 Phases 3-7** — Level 2 multi-process + Level 3 Podman containers
 
 ## References
 
 | Artifact | Path |
 |----------|------|
-| #587 design spec | `docs/specs/issue-587-sybil-resistance-pseudonymous/2027-01-01-sybil-resistance-design.md` |
-| #587 implementation plan | `.notes/plans/2027-01-01-sybil-resistance.md` |
-| #587 test strategy | `.notes/specs/issue-587-sybil-resistance-pseudonymous/test-strategy.md` |
-| #587 decisions | `.notes/specs/issue-587-sybil-resistance-pseudonymous/decisions.md` |
-| Diary (this session) | `docs/blog/2027-01-02-mdp03-earning-trust-the-hard-way.md` |
+| #608 design spec | `docs/specs/p2p-mesh-e2e-testing/2027-01-02-p2p-mesh-verification-design.md` |
+| Phase 1 plan | `.notes/plans/2027-01-02-p2p-simulator-phase1.md` |
+| Diary (this session) | `docs/blog/2027-01-02-mdp04-testing-a-mesh-without-the-mesh.md` |
 | Trust model guide | `docs/guides/pseudonymous-trust-model.md` |
 | Design spec (parent) | `docs/specs/issue-584-tor-pseudonymous-transport/2026-12-30-pseudonymous-transport-design.md` |
