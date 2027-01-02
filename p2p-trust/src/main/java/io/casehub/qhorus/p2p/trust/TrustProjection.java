@@ -129,6 +129,8 @@ public class TrustProjection implements EventLogProjection<TrustState> {
             case "CAPABILITY_CHALLENGE" -> {}
             case "ATTEST_CHALLENGE" -> applyAttestChallenge(state, entry);
             case "EQUIVOCATION_PROOF" -> applyEquivocationProof(state, entry);
+            case "PEER_TIMEOUT" -> applyPeerTimeout(state, entry);
+            case "PEER_DEPARTURE" -> applyPeerDeparture(state, entry);
         }
     }
 
@@ -163,6 +165,27 @@ public class TrustProjection implements EventLogProjection<TrustState> {
         record.reputation(TrustDimension.COMPETENCE).recordNegative(0.25);
         record.forCapability(capability).recordNegative(0.25);
     }
+
+    private void applyPeerTimeout(TrustState state, EventLogEntry entry) {
+        String[] parts = entry.payload().split("\\|");
+        if (parts.length < 2 || parts[0].isEmpty()) {return;}
+        String targetDid = parts[0];
+        state.forDid(targetDid).reputation(TrustDimension.AVAILABILITY).recordNegative(1.0);
+    }
+
+    private void applyPeerDeparture(TrustState state, EventLogEntry entry) {
+        String[] parts = entry.payload().split("\\|");
+        if (parts.length < 2 || parts[0].isEmpty()) {return;}
+        String departingDid = parts[0];
+        try {
+            int    openCommitments = Integer.parseInt(parts[1]);
+            double penalty         = 1.0 + openCommitments * 0.5;
+            state.forDid(departingDid).reputation(TrustDimension.AVAILABILITY).recordNegative(penalty);
+        } catch (NumberFormatException e) {
+            // malformed payload — ignore
+        }
+    }
+
 
     private static final com.fasterxml.jackson.databind.json.JsonMapper MAPPER =
             com.fasterxml.jackson.databind.json.JsonMapper.builder().build();
