@@ -47,7 +47,7 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
     private final AtomicLong sequence = new AtomicLong(0);
     private final java.util.concurrent.ConcurrentHashMap<K, HybridLogicalClock> lastWriteHlcs = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private volatile boolean inLocalWrite = false;
+    private final ThreadLocal<Boolean> inLocalWrite = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     ReplicatedCollectionImpl(CollectionDescriptor descriptor, LocalStore<K, V> store,
                              ReplicationStrategy replication, CollectionSerializer<K, V> serializer,
@@ -63,7 +63,7 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
             replication.onReceived(this::handleRemoteChange);
         }
         store.registerChangeListener((k, v) -> {
-            if (store.isSelfReplicating() && !inLocalWrite) {
+            if (store.isSelfReplicating() && !inLocalWrite.get()) {
                 notifyListeners(k, v, ChangeOrigin.EXTERNAL);
             }
         });
@@ -71,9 +71,9 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
 
     @Override
     public void put(K key, V value) {
-        inLocalWrite = true;
+        inLocalWrite.set(Boolean.TRUE);
         try { store.write(key, value); }
-        finally { inLocalWrite = false; }
+        finally { inLocalWrite.set(Boolean.FALSE); }
         notifyListeners(key, value, ChangeOrigin.LOCAL);
 
         byte[] valueBytes = serializer.serializeValue(value);
@@ -106,9 +106,9 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
 
     @Override
     public void delete(K key) {
-        inLocalWrite = true;
+        inLocalWrite.set(Boolean.TRUE);
         try { store.remove(key); }
-        finally { inLocalWrite = false; }
+        finally { inLocalWrite.set(Boolean.FALSE); }
         notifyListeners(key, null, ChangeOrigin.LOCAL);
 
         String keyStr = serializer.serializeKey(key);
@@ -148,8 +148,8 @@ public class ReplicatedCollectionImpl<K, V> implements ReplicatedCollection<K, V
         V incomingValue = serializer.deserializeValue(event.value());
         V existingValue = store.read(key);
         V mergedValue   = mergeBySemantics(key, existingValue, incomingValue, event);
-        inLocalWrite = true;
-        try {store.write(key, mergedValue);} finally {inLocalWrite = false;}
+        inLocalWrite.set(Boolean.TRUE);
+        try {store.write(key, mergedValue);} finally {inLocalWrite.set(Boolean.FALSE);}
         notifyListeners(key, mergedValue, ChangeOrigin.REMOTE);
     }
 
