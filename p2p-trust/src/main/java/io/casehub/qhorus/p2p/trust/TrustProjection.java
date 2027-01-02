@@ -68,28 +68,28 @@ public class TrustProjection implements EventLogProjection<TrustState> {
         }
 
         double diversityFactor = computeDiversityFactor(record, counterpartyDid);
-        double rateFactor      = computeRateFactor(record, entryMs);
 
         boolean negative = false;
         switch (entry.eventType()) {
             case "FULFILLED" -> {
+                double rateFactor = computeRateFactor(record, entryMs);
                 double w = 1.0 * diversityFactor * rateFactor;
                 record.reputation(TrustDimension.COMPETENCE).recordPositive(w);
                 record.reputation(TrustDimension.RELIABILITY).recordPositive(w);
                 record.reputation(TrustDimension.AVAILABILITY).recordPositive(w);
             }
             case "FAILED" -> {
-                double w = 1.0 * diversityFactor * rateFactor;
+                double w = 1.0 * diversityFactor;
                 record.reputation(TrustDimension.COMPETENCE).recordNegative(w);
                 negative = true;
             }
             case "EXPIRED" -> {
-                double w = 1.0 * diversityFactor * rateFactor;
+                double w = 1.0 * diversityFactor;
                 record.reputation(TrustDimension.RELIABILITY).recordNegative(w);
                 negative = true;
             }
             case "DELEGATED" -> {
-                double w = 0.5 * diversityFactor * rateFactor;
+                double w = 0.5 * diversityFactor;
                 record.reputation(TrustDimension.INTEGRITY).recordNegative(w);
                 negative = true;
             }

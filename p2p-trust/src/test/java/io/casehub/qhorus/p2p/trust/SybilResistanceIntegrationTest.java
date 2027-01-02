@@ -104,6 +104,35 @@ class SybilResistanceIntegrationTest {
                 .isEqualTo(noSybilState.forDid(agent.did()).trustVector().competence());
     }
 
+    @Test
+    void negativeEventsNotRateLimited() {
+        var config = new SybilConfig(0.0, 3, DAY_MS);
+        var projection = new TrustProjection(null, null,
+                                             DecayConfig.disabled(), config);
+        var state = projection.identity();
+
+        var agent = identityProvider.generate();
+
+        for (int i = 0; i < 3; i++) {
+            state = projection.apply(state, commitmentWithCounterparty(
+                    agent.did(), 1000L + i, "FULFILLED",
+                    "did:key:zCounterparty" + i, agent.keyPair()));
+        }
+
+        double competenceBefore = state.forDid(agent.did()).trustVector().competence();
+
+        for (int i = 0; i < 5; i++) {
+            state = projection.apply(state, commitmentWithCounterparty(
+                    agent.did(), 1000L + 3 + i, "FAILED",
+                    "did:key:zCounterparty" + (3 + i), agent.keyPair()));
+        }
+
+        double competenceAfter = state.forDid(agent.did()).trustVector().competence();
+        assertThat(competenceAfter).isLessThan(competenceBefore);
+        assertThat(competenceAfter).isLessThan(0.5);
+    }
+
+
     private EventLogEntry commitmentWithCounterparty(String did, long timeMs,
             String eventType, String counterpartyDid, KeyPair keyPair) {
         return EventLogEntry.create(MerkleHash.genesis(),
