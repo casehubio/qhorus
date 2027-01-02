@@ -62,6 +62,8 @@
     <module>p2p-standalone</module>
     <module>p2p-trust</module>
     <module>p2p-i2p</module>
+    <module>p2p-tor</module>
+    <module>p2p-tor-external</module>
     <module>p2p-quarkus</module>
     <module>notifications-inmem-core</module>
     <module>notifications-inmem</module>
