@@ -86,6 +86,11 @@ public class DidTrustRecord {
                                                     k -> new BetaReputation());
     }
 
+    public boolean hasCapability(String capability) {
+        return capabilityCompetence.containsKey(capability);
+    }
+
+
     public TrustVector trustVector() {
         return new TrustVector(
                 dimensions.get(TrustDimension.COMPETENCE).score(),

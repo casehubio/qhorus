@@ -13,12 +13,13 @@ public class AbandonmentPolicy {
     }
 
     public Optional<String> selectDelegate(TrustState state, String capability,
-                                            TrustTierConfig config, String excludeDid) {
+                                           TrustTierConfig config, String excludeDid) {
         return state.allRecords().entrySet().stream()
-                .filter(e -> !e.getKey().equals(excludeDid))
-                .filter(e -> e.getValue().forCapability(capability).score() > 0.5)
-                .filter(e -> e.getValue().tier(config).ordinal() >= TrustTier.T1.ordinal())
-                .max(Comparator.comparingDouble(e -> e.getValue().forCapability(capability).score()))
-                .map(java.util.Map.Entry::getKey);
+                    .filter(e -> !e.getKey().equals(excludeDid))
+                    .filter(e -> e.getValue().hasCapability(capability))
+                    .filter(e -> e.getValue().forCapability(capability).score() > 0.5)
+                    .filter(e -> e.getValue().tier(config).ordinal() >= TrustTier.T1.ordinal())
+                    .max(Comparator.comparingDouble(e -> e.getValue().forCapability(capability).score()))
+                    .map(java.util.Map.Entry::getKey);
     }
 }

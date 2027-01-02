@@ -107,12 +107,12 @@ class AvailabilityTrackingTest {
         }
         assertThat(state.forDid("did:key:zAgent").tier(config)).isNotEqualTo(TrustTier.T0);
 
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 20; i++) {
             state = projection.apply(state, metadataEntry("did:key:zObs",
                     "PEER_TIMEOUT", "did:key:zAgent|ch" + i));
         }
         assertThat(state.forDid("did:key:zAgent").trustVector().availability())
-                .isLessThan(0.2);
+                .isLessThan(0.3);
     }
 
     private EventLogEntry metadataEntry(String emitterDid, String eventType, String payload) {

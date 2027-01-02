@@ -76,6 +76,7 @@ public class TrustProjection implements EventLogProjection<TrustState> {
                 double w = 1.0 * diversityFactor * rateFactor;
                 record.reputation(TrustDimension.COMPETENCE).recordPositive(w);
                 record.reputation(TrustDimension.RELIABILITY).recordPositive(w);
+                record.reputation(TrustDimension.AVAILABILITY).recordPositive(w);
             }
             case "FAILED" -> {
                 double w = 1.0 * diversityFactor * rateFactor;
