@@ -320,10 +320,7 @@ public class QhorusPeer {
             var      envelope = io.casehub.qhorus.p2p.core.transport.GossipEnvelope.deserialize(msg.payload());
             EventLog log      = channelLogs.get(envelope.channelId());
             if (log != null) {
-                var result = log.append(envelope.entry());
-                if (result.status() == io.casehub.qhorus.p2p.core.log.AppendResult.Status.EQUIVOCATION_DETECTED) {
-                    handleEquivocationProof(result.equivocationProof());
-                }
+                log.append(envelope.entry());
             }
         } catch (Exception e) {
             // deserialization failure
